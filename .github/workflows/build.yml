@@ -7,6 +7,19 @@ on:
         description: Leave empty to build. An EAS build id prints that build's log instead.
         required: false
         default: ''
+      profile:
+        description: EAS build profile. development = the dev app for testing with Expo; production = the App Store build.
+        required: false
+        default: development
+        type: choice
+        options:
+          - development
+          - production
+      submit:
+        description: With production, send the finished build to App Store Connect for TestFlight.
+        required: false
+        default: false
+        type: boolean
   push:
     branches:
       - home-pc-setup
@@ -42,9 +55,17 @@ jobs:
           eas-version: latest
           token: ${{ secrets.FMP_SECRET }}
 
-      - name: Build (iOS development)
+      - name: Build (iOS)
         if: ${{ !inputs.log_of_build }}
-        run: eas build --platform ios --profile development --non-interactive
+        env:
+          PROFILE: ${{ inputs.profile || 'development' }}
+          SUBMIT: ${{ inputs.submit && inputs.profile == 'production' }}
+        run: |
+          if [ "$SUBMIT" = "true" ]; then
+            eas build --platform ios --profile "$PROFILE" --non-interactive --auto-submit
+          else
+            eas build --platform ios --profile "$PROFILE" --non-interactive
+          fi
 
       # When the cloud build fails (or a build id is given), copy the failed phases of that build's log
       # into this job's log, so the reason is readable here without signing in to expo.dev.
