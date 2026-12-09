@@ -15,6 +15,10 @@ on:
         options:
           - development
           - production
+      submit_build:
+        description: An EAS build id to send to App Store Connect (TestFlight) instead of building.
+        required: false
+        default: ''
       submit:
         description: With production, send the finished build to App Store Connect for TestFlight.
         required: false
@@ -55,8 +59,14 @@ jobs:
           eas-version: latest
           token: ${{ secrets.FMP_SECRET }}
 
+      - name: Send a finished build to TestFlight
+        if: ${{ inputs.submit_build }}
+        env:
+          BUILD_ID: ${{ inputs.submit_build }}
+        run: eas submit --platform ios --profile production --id "$BUILD_ID" --non-interactive --wait
+
       - name: Build (iOS)
-        if: ${{ !inputs.log_of_build }}
+        if: ${{ !inputs.log_of_build && !inputs.submit_build }}
         env:
           PROFILE: ${{ inputs.profile || 'development' }}
           SUBMIT: ${{ inputs.submit && inputs.profile == 'production' }}
