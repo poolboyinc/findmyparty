@@ -41,7 +41,7 @@ async function writeStoredCity(client: QueryClient, slug: string): Promise<void>
 }
 
 export interface HomeCity {
-  /** The chosen city's slug: `Me.city`, else the phone's stored city, else Podgorica. Always set. */
+  /** The chosen city's slug: signed in, `Me.city` else Podgorica; signed out, the phone's stored city else Podgorica. Always set. */
   slug: string;
   /** That city from `useCities()`, or null until the cities have loaded. */
   city: City | null;
@@ -67,7 +67,9 @@ export function useHomeCity(): HomeCity {
   const accountCity = profile?.city ?? null;
   // A stored value that is not one of the server's cities (once they are known) is ignored.
   const storedCity = stored && (!cities || cities.some((city) => city.slug === stored)) ? stored : null;
-  const slug = accountCity ?? storedCity ?? DEFAULT_CITY_SLUG;
+  // Signed in, the account decides: a city left on the phone by another account (or an older build) must not
+  // win over it. The phone's copy only bridges the moment before the account has loaded, and the signed-out welcome.
+  const slug = profile ? (accountCity ?? DEFAULT_CITY_SLUG) : (storedCity ?? DEFAULT_CITY_SLUG);
   const city = cities?.find((candidate) => candidate.slug === slug) ?? null;
 
   // The phone's copy follows the account, so the welcome shows the same city after logging out.

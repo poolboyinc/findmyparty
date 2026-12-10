@@ -154,7 +154,12 @@ export function useMe() {
 
 /** The account: names, city, taste, sound, level, privacy and notification switches. */
 export function useProfile() {
-  return useQuery({ queryKey: keys.profile, queryFn: () => api.request<Me>('/api/me') });
+  return useQuery({
+    queryKey: keys.profile,
+    queryFn: () => api.request<Me>('/api/me'),
+    // The account can change elsewhere (another phone, an admin): read it again whenever the app comes back.
+    refetchOnWindowFocus: 'always',
+  });
 }
 
 export interface ProfileUpdate {
