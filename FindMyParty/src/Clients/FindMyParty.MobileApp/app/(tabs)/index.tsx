@@ -76,6 +76,7 @@ import { CheckoutSheet, type CheckoutSheetRef } from '@/components/finding/check
 import { MapFilterSheet } from '@/components/finding/map-filter-sheet';
 import { SearchSheet } from '@/components/finding/search-sheet';
 import { FriendsOffCard } from '@/components/people/friends-off-card';
+import { EmptyCityCard } from '@/components/city/empty-city-card';
 import { SignCardSheet } from '@/components/signs/sign-card-sheet';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ApiConstants } from '@/constants/api';
@@ -237,6 +238,14 @@ function City() {
           ) : city.showFriendsOff ? (
             <Animated.View entering={CARD_ENTER} exiting={CARD_EXIT}>
               <FriendsOffCard />
+            </Animated.View>
+          ) : city.emptyCity ? (
+            <Animated.View entering={CARD_ENTER} exiting={CARD_EXIT}>
+              <EmptyCityCard
+                cityName={city.emptyCity.name}
+                suggestedName={city.emptyCity.suggested.name}
+                onSwitch={city.emptyCity.go}
+              />
             </Animated.View>
           ) : null}
         </View>

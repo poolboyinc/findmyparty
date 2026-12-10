@@ -19,6 +19,7 @@ import { CITY, SHEET_CUSHION, SHEET_HEIGHT_GUESS, type LngLat } from '@/componen
 import { turnText, type TurnStep } from '@/components/city/directions';
 import { metresBetween, nearestVenueId, type CityMode } from '@/components/city/geojson';
 import {
+  useCities,
   useFriendsOut,
   useGlow,
   useMyBookings,
@@ -106,6 +107,14 @@ export function useCity() {
   const allVenues = venuesQuery.data ?? NO_VENUES;
   const bookings = bookingsData ?? NO_BOOKINGS;
   const signs = signsData ?? NO_SIGNS;
+
+  const { data: cities } = useCities();
+  /** The chosen city has no venues at all yet; then the city with the most venues, to go to instead. */
+  const emptyCity = useMemo(() => {
+    if (!venuesQuery.isSuccess || allVenues.length > 0 || !city || !cities) return null;
+    const busiest = [...cities].filter((c) => c.slug !== city.slug && c.venueCount > 0).sort((a, b) => b.venueCount - a.venueCount)[0];
+    return busiest ? { name: city.name, suggested: busiest, go: () => home.setCity(busiest.slug).catch(() => undefined) } : null;
+  }, [venuesQuery.isSuccess, allVenues.length, city, cities, home]);
 
   const homeCenter = useMemo<LngLat>(
     () => (city ? [city.longitude, city.latitude] : CITY.center),
@@ -309,7 +318,12 @@ export function useCity() {
 
   // ── Walking route ─────────────────────────────────────────────────────────
 
-  const { permission, offerAgain, getPosition } = location;
+  const { permission, offerAgain, getPosition: askPhone } = location;
+  // The map already knows where you are (the blue dot) once it has drawn you: use that first. Asking the phone
+  // again can fail or take long, and then the button said it could not find you while the dot sat right there.
+  const userAtRef = useRef<LngLat | null>(null);
+  userAtRef.current = userAt;
+  const getPosition = useCallback(async (): Promise<LngLat | null> => userAtRef.current ?? (await askPhone()), [askPhone]);
   const { start } = walk;
   const { fitBounds } = camera;
   const headerInset = insets.top + HEADER_ROOM;
@@ -533,6 +547,8 @@ export function useCity() {
     /** Friends layer: who is at which venue, and whether the user shares at all. */
     friendsOnMap: mode === 'friends' && friendsOut?.sharing ? friendsOut.venues : undefined,
     showFriendsOff: mode === 'friends' && friendsOut !== undefined && !friendsOut.sharing,
+    /** The chosen city has no venues yet: the map offers the city that has the most. */
+    emptyCity: emptyCity,
     layerError,
 
     /** The venues on the map: the city's, through the filter. */

@@ -23,7 +23,8 @@ import { useNow } from '@/components/finding/use-now';
 import { FilterChip } from '@/components/ui/filter-chip';
 import { Icon } from '@/components/ui/icon';
 import { SectionHeader } from '@/components/ui/section-header';
-import { useParties, useProfile } from '@/hooks/queries';
+import { useCities, useParties, useProfile } from '@/hooks/queries';
+import { EmptyCityCard } from '@/components/city/empty-city-card';
 import { useHomeCity } from '@/hooks/useHomeCity';
 import { useSavedItems } from '@/hooks/useSaved';
 import { colors, layout, radii, spacing, typography } from '@/theme';
@@ -39,8 +40,14 @@ function openParty(id: string) {
 export default function TonightScreen() {
   const insets = useSafeAreaInsets();
   const now = useNow();
-  const { slug, city } = useHomeCity();
+  const { slug, city, setCity } = useHomeCity();
   const { data, error, isPending, refetch } = useParties(slug);
+  const { data: cities } = useCities();
+  // The chosen city has nothing at all yet: offer the one with the most venues instead of an empty list.
+  const elsewhere =
+    data && data.length === 0 && city
+      ? [...(cities ?? [])].filter((c) => c.slug !== city.slug && c.venueCount > 0).sort((a, b) => b.venueCount - a.venueCount)[0]
+      : undefined;
   // ✦ and "For you" follow the sound saved on the account.
   const taste = useProfile().data?.taste ?? NO_TASTE;
   const { isSaved, toggle: toggleSaved } = useSavedItems();
@@ -199,6 +206,10 @@ export default function TonightScreen() {
           <Loading />
         ) : !data ? (
           <Failed error={error} onRetry={() => refetch()} />
+        ) : elsewhere && city ? (
+          <View style={styles.elsewhere}>
+            <EmptyCityCard cityName={city.name} suggestedName={elsewhere.name} onSwitch={() => setCity(elsewhere.slug).catch(() => undefined)} />
+          </View>
         ) : shown === 0 ? (
           filter === 'Tonight' && !query.trim() ? (
             <Empty title="Nothing on tonight" body="Tap Tonight again to see the nights coming up." />
@@ -250,6 +261,10 @@ const NO_TASTE: string[] = [];
 const SEARCH_BUTTON = 40;
 
 const styles = StyleSheet.create({
+  elsewhere: {
+    paddingHorizontal: spacing.base,
+    paddingTop: spacing.lg,
+  },
   root: {
     flex: 1,
     backgroundColor: colors.bg,
