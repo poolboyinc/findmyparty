@@ -55,4 +55,21 @@ public class MergeTests(TestApp app)
         using var scope = app.Services.CreateScope();
         Assert.IsType<FindMyParty.Api.Glow.GlowSignPerkCosts>(scope.ServiceProvider.GetRequiredService<ISignPerkCosts>());
     }
+
+    [Fact]
+    public async Task Several_admins_can_be_named_at_start_up()
+    {
+        var first = await app.UserAsync();
+        var second = await app.UserAsync();
+        var bystander = await app.UserAsync();
+
+        using var restarted = app.With(new() { ["Bootstrap:AdminEmail"] = $"{first.Email}, {second.Email} ;nobody@example.test" });
+        restarted.CreateClient(); // starting the host runs the start-up work
+
+        using var scope = restarted.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<ApplicationUser>>();
+        Assert.True(await users.IsInRoleAsync((await users.FindByEmailAsync(first.Email))!, Roles.Admin));
+        Assert.True(await users.IsInRoleAsync((await users.FindByEmailAsync(second.Email))!, Roles.Admin));
+        Assert.False(await users.IsInRoleAsync((await users.FindByEmailAsync(bystander.Email))!, Roles.Admin));
+    }
 }

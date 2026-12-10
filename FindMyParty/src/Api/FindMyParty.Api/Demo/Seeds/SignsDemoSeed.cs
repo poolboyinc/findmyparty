@@ -73,13 +73,47 @@ public class SignsDemoSeed(AppDbContext db, SignSettings settings) : IDemoSeed
             spots[(s.Format, s.Number)] = spot;
         }
 
-        var monday = SignRules.Monday(SignRules.Today(demo.Now, Podgorica));
+        // This week and the next few, so the city keeps its signs through the holidays and the host's Promote
+        // screen shows the weeks ahead as taken.
+        var thisMonday = SignRules.Monday(SignRules.Today(demo.Now, Podgorica));
+        for (var ahead = 0; ahead <= WeeksAhead; ahead++)
+            await WeekAsync(demo, spots, thisMonday.AddDays(7 * ahead), ahead == 0, ct);
+
+        await TonightSlotAsync(demo, ct);
+    }
+
+    /// <summary>How many weeks after this one get their signs too.</summary>
+    private const int WeeksAhead = 4;
+
+    /// <summary>Venues' own signs during the Christmas and New Year weeks.</summary>
+    private static readonly Dictionary<string, string> HolidayTexts = new()
+    {
+        ["kula"] = "NYE|ROOFTOP",
+        ["dr-house"] = "NYE|VINYL",
+        ["blok-5"] = "NYE|BALKAN BASH",
+    };
+
+    /// <summary>The week (Monday to Sunday) touches 22 December to 1 January.</summary>
+    private static bool Holiday(DateOnly monday)
+    {
+        var sunday = monday.AddDays(6);
+        var year = monday.Month == 1 ? monday.Year - 1 : monday.Year;
+        var from = new DateOnly(year, 12, 22);
+        var to = new DateOnly(year + 1, 1, 1);
+        return monday <= to && sunday >= from;
+    }
+
+    private async Task WeekAsync(DemoContext demo, Dictionary<(string, int), SignSpot> spots, DateOnly monday, bool thisWeek, CancellationToken ct)
+    {
         var week = SignRules.WeekId(monday);
         // Brand signs are the platform's: booked by nobody's account, so they never count towards a host's three.
         var platform = demo.IdFor("signs:platform");
         foreach (var s in Signs)
         {
+            // A sign waiting for review is only this week's: the admin has one thing to look at, not five.
+            if (s.Status == SignBooking.PendingReview && !thisWeek) continue;
             var spot = spots[(s.Format, s.Number)];
+            var text = Holiday(monday) && HolidayTexts.TryGetValue(s.Key, out var holidayText) ? holidayText : s.Text;
             var id = demo.IdFor($"signs:{s.Key}:{week}");
             var bookedBy = s.Advertiser is null ? demo.HostId(s.VenueSlug!) : platform; // a venue's own booking is made by its host
             if (await db.Set<SignBooking>().AnyAsync(b => b.Id == id, ct))
@@ -102,7 +136,7 @@ public class SignsDemoSeed(AppDbContext db, SignSettings settings) : IDemoSeed
                 VenueId = venueId, PartyId = partyId == Guid.Empty ? null : partyId,
                 PerkId = s.Volt ? demo.IdFor("perk:volt") : null,
                 AdvertiserName = s.Advertiser ?? await VenueNameAsync(venueId!.Value, ct),
-                Text = s.Text, ColorTop = s.Top, ColorBottom = s.Bottom, Ink = s.Ink,
+                Text = text, ColorTop = s.Top, ColorBottom = s.Bottom, Ink = s.Ink,
                 CardTitle = s.CardTitle, CardSubtitle = s.CardSubtitle,
                 StartsOn = monday, EndsOn = monday.AddDays(6),
                 Price = settings.PriceOf(spot),
@@ -112,7 +146,6 @@ public class SignsDemoSeed(AppDbContext db, SignSettings settings) : IDemoSeed
             await db.SaveChangesAsync(ct);
         }
 
-        await TonightSlotAsync(demo, ct);
     }
 
     /// <summary>Atlas's "Ladies Night" in tonight's slot, made again each night.</summary>

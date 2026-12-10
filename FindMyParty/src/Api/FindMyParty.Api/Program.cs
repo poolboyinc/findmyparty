@@ -122,14 +122,18 @@ using (var scope = app.Services.CreateScope())
     if (config.GetValue<bool>("Seed:Demo"))
         await scope.ServiceProvider.GetRequiredService<DemoSeeder>().EnsureAsync(config["Seed:OwnerEmail"]);
 
-    // First admin: register in the app, then set Bootstrap__AdminEmail to that address and restart.
-    if (config["Bootstrap:AdminEmail"] is { Length: > 0 } adminEmail)
+    // Admins: register in the app, then set Bootstrap__AdminEmail to that address (several: separate them with
+    // commas) and restart. An address with no account yet is skipped and picked up at a later restart.
+    if (config["Bootstrap:AdminEmail"] is { Length: > 0 } adminEmails)
     {
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        if (await users.FindByEmailAsync(adminEmail) is { } owner && !await users.IsInRoleAsync(owner, Roles.Admin))
+        foreach (var adminEmail in adminEmails.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            await users.AddToRoleAsync(owner, Roles.Admin);
-            app.Logger.LogWarning("Granted Admin to {UserId} from Bootstrap:AdminEmail", owner.Id);
+            if (await users.FindByEmailAsync(adminEmail) is { } owner && !await users.IsInRoleAsync(owner, Roles.Admin))
+            {
+                await users.AddToRoleAsync(owner, Roles.Admin);
+                app.Logger.LogWarning("Granted Admin to {UserId} from Bootstrap:AdminEmail", owner.Id);
+            }
         }
     }
 }
