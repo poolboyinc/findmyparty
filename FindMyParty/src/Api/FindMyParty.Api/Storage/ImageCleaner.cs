@@ -11,8 +11,10 @@ namespace FindMyParty.Api.Storage;
 public static class ImageCleaner
 {
     public const int MaxSide = 4096;
-    /// <summary>Pixels decoded at most (about 200 MB of memory), so a small file cannot claim a gigantic picture.</summary>
-    public const long MaxDecodedPixels = 50_000_000;
+    /// <summary>Pixels decoded at most (about 96 MB of memory), so a small file cannot claim a gigantic picture.</summary>
+    public const long MaxDecodedPixels = 24_000_000;
+    /// <summary>Pictures cleaned at the same time; each can hold a few hundred MB for a moment.</summary>
+    private static readonly SemaphoreSlim Cleaning = new(2);
     public const int Quality = 85;
 
     public static ApiException Unreadable() => ApiException.Invalid("Only JPEG, PNG and WebP images are allowed.", "image_invalid");
@@ -35,8 +37,13 @@ public static class ImageCleaner
         var result = codec.GetPixels(decoded.Info, decoded.GetPixels());
         if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput)) throw Unreadable();
 
+        // Each step makes a new bitmap only when it changes something.
         using var oriented = Orient(decoded, codec.EncodedOrigin);
-        using var fitted = Fit(oriented);
+        var upright = oriented ?? decoded;
+        upright.SetImmutable();
+        using var fittedCopy = Fit(upright);
+        var fitted = fittedCopy ?? upright;
+        fitted.SetImmutable();
 
         var format = kind.ContentType switch
         {
@@ -52,11 +59,11 @@ public static class ImageCleaner
         return (output, kind);
     }
 
-    /// <summary>Scales down to MaxSide on the long side; returns the same bitmap when it already fits.</summary>
-    private static SKBitmap Fit(SKBitmap source)
+    /// <summary>Scales down to MaxSide on the long side; null when it already fits.</summary>
+    private static SKBitmap? Fit(SKBitmap source)
     {
         var longest = Math.Max(source.Width, source.Height);
-        if (longest <= MaxSide) return source.Copy();
+        if (longest <= MaxSide) return null;
         var factor = MaxSide / (double)longest;
         var width = Math.Max(1, (int)Math.Round(source.Width * factor));
         var height = Math.Max(1, (int)Math.Round(source.Height * factor));
@@ -67,10 +74,10 @@ public static class ImageCleaner
         return target;
     }
 
-    /// <summary>Turns the pixels the way the camera's EXIF orientation says, since the EXIF itself is not kept.</summary>
-    private static SKBitmap Orient(SKBitmap source, SKEncodedOrigin origin)
+    /// <summary>Turns the pixels the way the camera's EXIF orientation says, since the EXIF itself is not kept. Null when upright.</summary>
+    private static SKBitmap? Orient(SKBitmap source, SKEncodedOrigin origin)
     {
-        if (origin == SKEncodedOrigin.TopLeft) return source.Copy();
+        if (origin == SKEncodedOrigin.TopLeft) return null;
         var swap = origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
         var width = swap ? source.Height : source.Width;
         var height = swap ? source.Width : source.Height;
@@ -100,6 +107,14 @@ public static class ImageCleaner
         await using var stream = file.OpenReadStream();
         // The type comes from the bytes, not from the file name or what the client claims.
         var kind = await ImageSniffer.DetectAsync(stream, ct) ?? throw Unreadable();
-        return Clean(stream, kind);
+        await Cleaning.WaitAsync(ct);
+        try
+        {
+            return Clean(stream, kind);
+        }
+        finally
+        {
+            Cleaning.Release();
+        }
     }
 }

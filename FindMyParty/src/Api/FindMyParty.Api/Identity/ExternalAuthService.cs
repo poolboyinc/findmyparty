@@ -87,8 +87,13 @@ public class ExternalAuthService(IConfiguration config, ILogger<ExternalAuthServ
         if (!string.IsNullOrEmpty(nonce) && !NonceMatches(principal.FindFirst("nonce")?.Value, nonce))
             throw new ExternalTokenException("Apple token nonce does not match.");
 
-        // Apple sends the real email only on the first sign-in; afterwards the account is found by `sub`.
-        return new ExternalIdentity(email ?? $"{sub}@privaterelay.appleid.com", sub, null, EmailVerified: true);
+        // Apple sends the real email only on the first sign-in; afterwards the account is found by `sub` and the stand-in
+        // address (made from `sub`, matching nobody else) counts as verified. A real address is verified only when Apple
+        // says so (`email_verified` comes as true or "true"; Sign in with Apple at Work & School can send false).
+        if (string.IsNullOrEmpty(email))
+            return new ExternalIdentity($"{sub}@privaterelay.appleid.com", sub, null, EmailVerified: true);
+        var verified = string.Equals(principal.FindFirst("email_verified")?.Value, "true", StringComparison.OrdinalIgnoreCase);
+        return new ExternalIdentity(email, sub, null, EmailVerified: verified);
     }
 
     private async Task<ClaimsPrincipal> ValidateAppleTokenAsync(string identityToken)

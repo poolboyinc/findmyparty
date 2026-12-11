@@ -98,6 +98,12 @@ public class PasswordResetService(
         if (!Bans.IsBanned(user, time.GetUtcNow()))
             Check(await users.SetLockoutEndDateAsync(user, null));
         Check(await users.ResetAccessFailedCountAsync(user));
+        // Opening the mailed link proves the address: a Google/Apple sign-in can no longer take this account over.
+        if (!user.EmailConfirmed)
+        {
+            user.EmailConfirmed = true;
+            Check(await users.UpdateAsync(user));
+        }
 
         await db.RefreshTokens.Where(t => t.UserId == user.Id && t.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);

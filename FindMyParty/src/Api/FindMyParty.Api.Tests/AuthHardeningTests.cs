@@ -62,11 +62,12 @@ public class AuthHardeningTests(TestApp app)
         var tablet = await app.LoginAsync(phone.Email);
         var http = app.CreateClient();
         var next = (await (await Refresh(http, phone.Tokens.RefreshToken)).Content.ReadFromJsonAsync<LoginResponse>())!;
+        var later = (await (await Refresh(http, next.RefreshToken)).Content.ReadFromJsonAsync<LoginResponse>())!; // the chain moved on
 
         var replayed = await Refresh(http, phone.Tokens.RefreshToken); // a thief uses the old one
 
         Assert.Equal(HttpStatusCode.Unauthorized, replayed.StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await Refresh(http, next.RefreshToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Refresh(http, later.RefreshToken)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Refresh(http, tablet.Tokens.RefreshToken)).StatusCode);
     }
 

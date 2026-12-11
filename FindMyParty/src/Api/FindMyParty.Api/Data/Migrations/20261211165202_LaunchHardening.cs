@@ -32,6 +32,12 @@ namespace FindMyParty.Api.Data.Migrations
                 nullable: false,
                 defaultValueSql: "gen_random_uuid()");
 
+            migrationBuilder.AddColumn<Guid>(
+                name: "ReplacedById",
+                table: "RefreshTokens",
+                type: "uuid",
+                nullable: true);
+
             migrationBuilder.AddColumn<DateTime>(
                 name: "ReferralPaidAt",
                 table: "AspNetUsers",
@@ -77,6 +83,10 @@ namespace FindMyParty.Api.Data.Migrations
 
             migrationBuilder.DropColumn(
                 name: "FamilyId",
+                table: "RefreshTokens");
+
+            migrationBuilder.DropColumn(
+                name: "ReplacedById",
                 table: "RefreshTokens");
 
             migrationBuilder.DropColumn(

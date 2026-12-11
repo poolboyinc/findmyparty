@@ -18,17 +18,41 @@ public class AuthTests(TestApp app)
     // ── staying signed in ──
 
     [Fact]
-    public async Task A_refresh_token_is_exchanged_for_a_new_pair_and_then_stops_working()
+    public async Task A_refresh_token_is_exchanged_for_a_new_pair_and_stops_working_once_that_pair_is_used()
     {
         var user = await app.UserAsync();
 
         var first = await Refresh(new { userId = user.Id, refreshToken = user.Tokens.RefreshToken });
-        var again = await Refresh(new { userId = user.Id, refreshToken = user.Tokens.RefreshToken });
-
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         var pair = (await first.Content.ReadFromJsonAsync<LoginResponse>())!;
         Assert.NotEqual(user.Tokens.RefreshToken, pair.RefreshToken);
-        Assert.Equal(HttpStatusCode.Unauthorized, again.StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await Refresh(new { userId = user.Id, refreshToken = pair.RefreshToken })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Refresh(new { userId = user.Id, refreshToken = user.Tokens.RefreshToken })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_refresh_whose_answer_was_lost_can_be_asked_again_and_the_unused_pair_it_got_stops_working()
+    {
+        var user = await app.UserAsync();
+
+        var lost = (await (await Refresh(new { refreshToken = user.Tokens.RefreshToken })).Content.ReadFromJsonAsync<LoginResponse>())!;
+        var retried = await Refresh(new { refreshToken = user.Tokens.RefreshToken }); // the phone never saw `lost`
+
+        Assert.Equal(HttpStatusCode.OK, retried.StatusCode);
+        var pair = (await retried.Content.ReadFromJsonAsync<LoginResponse>())!;
+        Assert.Equal(HttpStatusCode.OK, (await Refresh(new { refreshToken = pair.RefreshToken })).StatusCode);
+        // The pair that never arrived is dead; whoever shows it anyway is treated as a thief (the sign-in ends).
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Refresh(new { refreshToken = lost.RefreshToken })).StatusCode);
+    }
+
+    [Fact]
+    public async Task After_a_sign_out_the_old_token_gets_no_grace()
+    {
+        var user = await app.UserAsync();
+        await user.Http.PostAsJsonAsync("/api/auth/logout", new { refreshToken = user.Tokens.RefreshToken });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Refresh(new { refreshToken = user.Tokens.RefreshToken })).StatusCode);
     }
 
     [Fact]

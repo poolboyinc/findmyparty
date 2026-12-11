@@ -23,6 +23,8 @@ public class RefreshToken
     /// used means two parties hold the chain (one of them stole it): the whole family is signed out.
     /// </summary>
     public Guid FamilyId { get; set; }
+    /// <summary>The token this one was exchanged for (set on rotation only, not on sign-out), for the retry grace.</summary>
+    public Guid? ReplacedById { get; set; }
     public ApplicationUser User { get; set; } = default!;
 }
 
@@ -35,7 +37,7 @@ public class TokenService(IConfiguration configuration, UserManager<ApplicationU
     /// A new access token plus a new refresh token for this device. `familyId` continues a sign-in's chain
     /// (refreshing); left out, this is a new sign-in with a family of its own.
     /// </summary>
-    public async Task<LoginResponse> IssueAsync(ApplicationUser user, Guid? familyId = null)
+    public async Task<LoginResponse> IssueAsync(ApplicationUser user, Guid? familyId = null, Guid? replaces = null)
     {
         var now = DateTime.UtcNow;
         var lifetimeDays = configuration.GetSection("Jwt").GetValue("RefreshTokenLifetimeDays", 30);
@@ -44,12 +46,15 @@ public class TokenService(IConfiguration configuration, UserManager<ApplicationU
         // Housekeeping: drop this user's dead tokens while we are here. Used ones stay a while, so reuse is noticed.
         var keepSince = now - KeepRevokedFor;
         await db.RefreshTokens.Where(t => t.UserId == user.Id && (t.ExpiresAt < now || t.RevokedAt < keepSince)).ExecuteDeleteAsync();
+        var id = Guid.NewGuid();
         db.RefreshTokens.Add(new RefreshToken
         {
-            Id = Guid.NewGuid(), UserId = user.Id, TokenHash = Hash(raw), CreatedAt = now, ExpiresAt = now.AddDays(lifetimeDays),
+            Id = id, UserId = user.Id, TokenHash = Hash(raw), CreatedAt = now, ExpiresAt = now.AddDays(lifetimeDays),
             FamilyId = familyId ?? Guid.NewGuid()
         });
         await db.SaveChangesAsync();
+        if (replaces is { } old)
+            await db.RefreshTokens.Where(t => t.Id == old).ExecuteUpdateAsync(s => s.SetProperty(t => t.ReplacedById, id));
 
         return new LoginResponse(await CreateAccessTokenAsync(user), raw);
     }
@@ -87,11 +92,18 @@ public class TokenService(IConfiguration configuration, UserManager<ApplicationU
         var hash = Hash(refreshToken);
         var now = DateTime.UtcNow;
         var token = await db.RefreshTokens.AsNoTracking().Where(t => t.TokenHash == hash)
-            .Select(t => new { t.Id, t.UserId, t.FamilyId, t.RevokedAt, t.ExpiresAt }).FirstOrDefaultAsync();
+            .Select(t => new { t.Id, t.UserId, t.FamilyId, t.RevokedAt, t.ExpiresAt, t.ReplacedById }).FirstOrDefaultAsync();
         if (token is null || (userId is not null && token.UserId != userId)) return null;
 
         if (token.RevokedAt is not null)
         {
+            // A lost answer, not a thief: the phone's refresh went through but the reply never arrived (bad signal at
+            // a club), so it asks again with the token it still has. If that token was rotated moments ago and the
+            // one that replaced it was never used, the replacement is swapped for a fresh pair in the same family.
+            if (token.ReplacedById is { } replacement && now - token.RevokedAt.Value <= RetryGrace
+                && await RetryAsync(token.Id, token.FamilyId, token.UserId, replacement, now) is { } retried)
+                return retried;
+
             var family = await db.RefreshTokens.Where(t => t.FamilyId == token.FamilyId && t.RevokedAt == null)
                 .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now));
             if (family > 0) logger.LogWarning("A used refresh token came back for {UserId}; signed its sign-in out", token.UserId);
@@ -111,7 +123,22 @@ public class TokenService(IConfiguration configuration, UserManager<ApplicationU
             await RevokeAllAsync(user.Id);
             return null;
         }
-        return await IssueAsync(user, token.FamilyId);
+        return await IssueAsync(user, token.FamilyId, replaces: token.Id);
+    }
+
+    /// <summary>How long after a rotation the old token may still be retried (see <see cref="RefreshAsync"/>).</summary>
+    public static readonly TimeSpan RetryGrace = TimeSpan.FromSeconds(60);
+
+    private async Task<LoginResponse?> RetryAsync(Guid tokenId, Guid familyId, string userId, Guid replacementId, DateTime now)
+    {
+        // Only while the token it was exchanged for is unused: not refreshed (that revokes it) and not signed out.
+        var swapped = await db.RefreshTokens.Where(t => t.Id == replacementId && t.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now));
+        if (swapped == 0) return null;
+        var user = await userManager.FindByIdAsync(userId);
+        if (user is null || Bans.IsBanned(user, DateTimeOffset.UtcNow)) return null;
+        logger.LogInformation("Refresh retried within the grace window for {UserId}", userId);
+        return await IssueAsync(user, familyId, replaces: tokenId);
     }
 
     /// <summary>Signs every device of this account out.</summary>

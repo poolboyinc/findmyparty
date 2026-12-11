@@ -110,6 +110,19 @@ public class PasswordResetTests(TestApp app)
     }
 
     [Fact]
+    public async Task Opening_the_link_confirms_the_email_so_no_provider_sign_in_can_take_the_account_over()
+    {
+        var user = await app.UserAsync();
+        Assert.False(await app.WithDb(db => db.Users.Where(u => u.Id == user.Id.ToString()).Select(u => u.EmailConfirmed).SingleAsync()));
+
+        await ForgotAsync(user.Email);
+        var token = Link.Match(Assert.Single(app.Email.SentTo(user.Email)).Text).Groups[2].Value;
+        Assert.Equal(HttpStatusCode.NoContent, (await ResetAsync(token)).StatusCode);
+
+        Assert.True(await app.WithDb(db => db.Users.Where(u => u.Id == user.Id.ToString()).Select(u => u.EmailConfirmed).SingleAsync()));
+    }
+
+    [Fact]
     public async Task Only_a_hash_of_the_token_is_stored()
     {
         var user = await app.UserAsync();
