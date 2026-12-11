@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Image, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { Image } from 'expo-image';
 import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { fonts } from '@/theme';
 
@@ -154,11 +155,21 @@ type Props = {
  */
 export function Poster({ imageUrl, title, venueName, style, titleSize = 34, signLines = 'wrap', signOffset = 0 }: Props) {
   const [height, setHeight] = useState(0);
+  // An image that will not load (gone, offline with nothing cached) falls back to the drawn poster.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
-  if (imageUrl) {
+  if (imageUrl && imageUrl !== failedUrl) {
     return (
       <View style={[styles.frame, style]}>
-        <Image source={{ uri: imageUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors />
+        <Image
+          source={{ uri: imageUrl }}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          transition={150}
+          onError={() => setFailedUrl(imageUrl)}
+          accessibilityIgnoresInvertColors
+        />
       </View>
     );
   }

@@ -64,6 +64,7 @@ export function PrimaryButton({
         <View style={styles.row}>
           {leadingIcon ? <View style={styles.icon}>{leadingIcon}</View> : null}
           <Text
+            maxFontSizeMultiplier={LABEL_MAX_SCALE}
             style={[
               styles.label,
               inactive && styles.labelDisabled,
@@ -77,14 +78,17 @@ export function PrimaryButton({
   );
 }
 
+/** Large text grows the label this far at most; past it the button grows taller instead of clipping. */
+const LABEL_MAX_SCALE = 1.4;
+
 const styles = StyleSheet.create({
   base: {
-    height: layout.buttonHeight,
+    minHeight: layout.buttonHeight,
     borderRadius: radii.button,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.lg,
-    overflow: 'hidden',
+    paddingVertical: spacing.sm,
   },
   primary: {
     backgroundColor: colors.action,
@@ -113,6 +117,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+    flexShrink: 1,
   },
   icon: {
     marginRight: 0,
@@ -120,6 +125,8 @@ const styles = StyleSheet.create({
   label: {
     ...typography.bodyEmphasized,
     color: colors.label,
+    textAlign: 'center',
+    flexShrink: 1,
   },
   labelDisabled: {
     color: colors.labelTertiary,

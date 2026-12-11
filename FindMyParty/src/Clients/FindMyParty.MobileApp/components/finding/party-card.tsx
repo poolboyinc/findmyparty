@@ -18,6 +18,8 @@ const THUMB_SIGN = 12;
 const HEART = 36;
 /** "Matches your sound": the mark after a title whose genre the user picked. */
 const MATCH = '✦';
+/** The card's VoiceOver action for the heart. */
+const SAVE_ACTION = 'toggleSaved';
 
 type CardProps = {
   party: Party;
@@ -49,7 +51,14 @@ export function PartyCard({ party, onPress, match = false, saved = false, onTogg
         line,
         friendsLineText(party.friendsHere),
         party.isSoldOut && 'Sold out',
+        onToggleSaved && saved && 'Saved',
       ])}
+      // The card is one VoiceOver element, so the heart inside it is not reachable on its own:
+      // it is offered as an action on the card instead (swipe up or down to pick it).
+      accessibilityActions={onToggleSaved ? [{ name: SAVE_ACTION, label: saved ? 'Remove from saved' : 'Save' }] : undefined}
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === SAVE_ACTION) onToggleSaved?.();
+      }}
     >
       <View>
         <Poster

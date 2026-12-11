@@ -15,6 +15,10 @@ import {
   pickSpot,
   spotLabel,
 } from '../../components/signs/sign-format.ts';
+import { cityInstant } from '../cityTime.ts';
+
+/** A moment on the city's clock (month 0-based, like `new Date`), whatever zone this machine is in. */
+const cityAt = (y, m, d, h = 0, min = 0) => new Date(cityInstant(y, m + 1, d, h, min));
 
 const thisWeek = { label: 'This week' };
 
@@ -67,10 +71,10 @@ test('a spot with its own price wins over the format price, except for a slot', 
 });
 
 test('a party after midnight is still tonight; another night is named', () => {
-  const now = new Date(2026, 10, 13, 22, 0);
-  assert.equal(nightWord(new Date(2026, 10, 13, 23, 0).toISOString(), now), 'tonight');
-  assert.equal(nightWord(new Date(2026, 10, 14, 1, 0).toISOString(), now), 'tonight');
-  assert.equal(nightWord(new Date(2026, 10, 14, 23, 0).toISOString(), now), 'Sat 14');
+  const now = cityAt(2026, 10, 13, 22, 0);
+  assert.equal(nightWord(cityAt(2026, 10, 13, 23, 0).toISOString(), now), 'tonight');
+  assert.equal(nightWord(cityAt(2026, 10, 14, 1, 0).toISOString(), now), 'tonight');
+  assert.equal(nightWord(cityAt(2026, 10, 14, 23, 0).toISOString(), now), 'Sat 14');
 });
 
 test('dates of a booking read as a week or a day', () => {

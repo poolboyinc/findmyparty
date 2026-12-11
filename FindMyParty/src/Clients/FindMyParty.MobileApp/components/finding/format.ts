@@ -1,4 +1,5 @@
 // Wording for parties and venues: prices, times, days. Pure (no React Native imports), so it runs in plain Node.
+import { cityClock, cityDate, cityNightEnd, cityShortDate, cityWeekday } from '../../services/cityTime.ts';
 import { crowdText } from '../../services/crowd.ts';
 import type { Party } from '../../types/api.ts';
 
@@ -9,11 +10,7 @@ export type PartyListing = Pick<
 > &
   Partial<Pick<Party, 'crowdLevel' | 'crowdSource' | 'sponsored'>>;
 
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 const DAY_MS = 24 * 60 * 60_000;
-/** A night runs until six in the morning, so a party that starts at 00:30 is still "tonight". */
-const NIGHT_ENDS_AT_HOUR = 6;
 
 type Part = string | null | undefined | false;
 
@@ -32,36 +29,29 @@ function two(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-/** "23:00" in the phone's own time. Empty when the date cannot be read. */
+/** "23:00" on the city's clock. Empty when the date cannot be read. */
 export function timeText(at: string | number): string {
-  const d = new Date(at);
-  return Number.isNaN(d.getTime()) ? '' : `${two(d.getHours())}:${two(d.getMinutes())}`;
+  return cityClock(at);
 }
 
 /** "Fri". */
 export function weekdayText(at: string | number): string {
-  const d = new Date(at);
-  return Number.isNaN(d.getTime()) ? '' : WEEKDAYS[d.getDay()];
+  return cityWeekday(at);
 }
 
 /** "Fri 13". */
 export function shortDateText(at: string | number): string {
-  const d = new Date(at);
-  return Number.isNaN(d.getTime()) ? '' : `${WEEKDAYS[d.getDay()]} ${d.getDate()}`;
+  return cityShortDate(at);
 }
 
 /** "Fri 13 Nov". */
 export function dateText(at: string | number): string {
-  const d = new Date(at);
-  return Number.isNaN(d.getTime()) ? '' : `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  return cityDate(at);
 }
 
-/** When the night that `now` belongs to ends: the next six in the morning. */
+/** When the night that `now` belongs to ends: the next six in the morning in the city. */
 export function nightEnd(now: number): number {
-  const d = new Date(now);
-  const end = new Date(d.getFullYear(), d.getMonth(), d.getDate(), NIGHT_ENDS_AT_HOUR);
-  if (d.getHours() >= NIGHT_ENDS_AT_HOUR) end.setDate(end.getDate() + 1);
-  return end.getTime();
+  return cityNightEnd(now);
 }
 
 export function isOver(party: Pick<Party, 'endsAt'>, now: number): boolean {

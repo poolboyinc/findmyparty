@@ -9,9 +9,11 @@ import { CrowdBars } from '@/components/afterglow/crowd-bars';
 import { PressableScale } from '@/components/afterglow/motion';
 import { Poster } from '@/components/afterglow/poster';
 import { Display } from '@/components/afterglow/text';
+import { ReportContentButton } from '@/components/report/report-content-button';
 import { Icon } from '@/components/ui/icon';
 import { PrimaryButton } from '@/components/ui/primary-button';
-import { useSaved, useToggleSaved, useVenue } from '@/hooks/queries';
+import { routes } from '@/constants/routes';
+import { useMyBookings, useSaved, useToggleSaved, useVenue } from '@/hooks/queries';
 import { crowdText } from '@/services/crowd';
 import { colors, layout, radii, spacing, typography } from '@/theme';
 import type { PartyDetail, VenueSummary } from '@/types/api';
@@ -19,6 +21,7 @@ import { useSheetPresence } from './card-motion';
 import {
   crowdTrendLine,
   friendsHereText,
+  holdsLivePass,
   joinParts,
   partyLine,
   passButtonLabel,
@@ -104,6 +107,11 @@ export function VenueSheet({ venue, party, partyLoading, distance, onDismiss, on
             onOpenParty={(partyId) => open(`/party/${partyId}`)}
             onOpenVenue={() => open(`/venue/${shown.venue.id}`)}
             onGetPass={onGetPass}
+            onShowPass={() => {
+              closeNow();
+              // The venue sheet lives on the map tab: `navigate` switches tabs (`dismissTo` would be a no-op here).
+              router.navigate(routes.pass);
+            }}
             onWalk={() => onWalk(shown.venue)}
           />
         ) : null}
@@ -120,6 +128,8 @@ type ContentProps = {
   onOpenParty: (partyId: string) => void;
   onOpenVenue: () => void;
   onGetPass: (party: PartyDetail) => void;
+  /** The guest already has a pass for this party: close and open it. */
+  onShowPass: () => void;
   onWalk: () => void;
 };
 
@@ -128,7 +138,7 @@ type ContentProps = {
  * who is there; how to get in. The venue's own page answers the crowd card's second line
  * (`tonight`); until it arrives the line says where the range comes from.
  */
-function Content({ venue, party, partyLoading, distance, onOpenParty, onOpenVenue, onGetPass, onWalk }: ContentProps) {
+function Content({ venue, party, partyLoading, distance, onOpenParty, onOpenVenue, onGetPass, onShowPass, onWalk }: ContentProps) {
   const { data: details } = useVenue(venue.id);
   const crowd = crowdText(venue.crowdLevel, venue.crowdSource);
   const crowdTone = venue.crowdSource === 'expected' ? colors.quiet : colors.crowd;
@@ -138,6 +148,9 @@ function Content({ venue, party, partyLoading, distance, onOpenParty, onOpenVenu
   const friendsLine = friendsHereText(friends);
   const soldOut = party?.isSoldOut ?? false;
   const price = venue.partyPrice ?? party?.price ?? null;
+  // One pass per party: with one already, the button opens it instead of offering a second.
+  const { data: bookings } = useMyBookings();
+  const hasPass = holdsLivePass(bookings ?? [], partyId, Date.now());
 
   const getPass = () => {
     if (!partyId) return;
@@ -199,7 +212,9 @@ function Content({ venue, party, partyLoading, distance, onOpenParty, onOpenVenu
 
       <View style={styles.actions}>
         <View style={styles.primary}>
-          {partyId ? (
+          {partyId && hasPass ? (
+            <PrimaryButton label="Show pass" onPress={onShowPass} accessibilityHint="Opens the Pass tab" />
+          ) : partyId ? (
             <PrimaryButton
               label={passButtonLabel(price, soldOut)}
               onPress={getPass}
@@ -220,6 +235,8 @@ function Content({ venue, party, partyLoading, distance, onOpenParty, onOpenVenu
           <Icon sfSymbol="figure.walk" ionicon="walk" size={24} color={colors.label} />
         </PressableScale>
       </View>
+
+      <ReportContentButton kind="venue" id={venue.id} />
     </>
   );
 }

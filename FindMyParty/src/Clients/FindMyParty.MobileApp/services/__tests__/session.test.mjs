@@ -1,6 +1,7 @@
 // Run with: npm test   (Node's built-in runner; session.ts has no React Native imports)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createApi } from '../api.ts';
 import { createSession, decodeJwtPayload } from '../session.ts';
 
 const b64url = (obj) => Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
@@ -101,7 +102,8 @@ test('when the server cannot be reached the user stays signed in and keeps their
   const fetch = fakeFetch(() => { throw new Error('Network request failed'); });
   const session = make({ store, fetch });
 
-  assert.equal(await session.getAccessToken(), null);
+  // The run-out token is still handed out, so the request fails as offline rather than signed out.
+  assert.equal(await session.getAccessToken(), oldAccess);
   assert.equal(await session.isAuthenticated(), true);
   assert.deepEqual(store.snapshot(), { access: oldAccess, refresh: 'refresh-1' });
 });
@@ -157,4 +159,64 @@ test('signing out with no connection still signs out on this device', async () =
   await make({ store, fetch }).signOut();
 
   assert.deepEqual(store.snapshot(), { access: null, refresh: null });
+});
+
+test('a server error during refresh still hands out the stored token', async () => {
+  const oldAccess = expired();
+  const store = memoryStore({ access: oldAccess, refresh: 'refresh-1' });
+  const fetch = fakeFetch(() => json(503, {}));
+
+  assert.equal(await make({ store, fetch }).getAccessToken(), oldAccess);
+});
+
+test('peeking reads the stored token without asking the server, even when it has run out', async () => {
+  const oldAccess = expired();
+  const store = memoryStore({ access: oldAccess, refresh: 'refresh-1' });
+  const fetch = fakeFetch(() => json(200, { accessToken: fresh(), refreshToken: 'refresh-2' }));
+
+  assert.equal(await make({ store, fetch }).peekAccessToken(), oldAccess);
+  assert.equal(fetch.calls.length, 0);
+});
+
+// The door and the pass work long after the last signal: the access token runs out after ~15 minutes,
+// and with no connection the request must fail as offline so screens fall back to what is saved.
+function apiOver(session, fetch) {
+  return createApi({ baseUrl: 'https://api.test', fetch, getAccessToken: session.getAccessToken, refresh: session.refresh });
+}
+
+test('with no signal and a run-out token, a request fails as offline, not signed out', async () => {
+  const store = memoryStore({ access: expired(), refresh: 'refresh-1' });
+  const fetch = fakeFetch(() => { throw new Error('Network request failed'); });
+  const session = make({ store, fetch });
+
+  await assert.rejects(apiOver(session, fetch).request('/api/door/manifest'), (e) => e.kind === 'offline');
+  assert.equal(store.snapshot().refresh, 'refresh-1');
+});
+
+test('with signal back, a 401 for the run-out token renews the session and sends the request again', async () => {
+  const newAccess = fresh();
+  const store = memoryStore({ access: expired(), refresh: 'refresh-1' });
+  let online = false;
+  const fetch = fakeFetch((url, init) => {
+    if (url.endsWith('/api/auth/refresh')) {
+      if (!online) throw new Error('Network request failed');
+      return json(200, { accessToken: newAccess, refreshToken: 'refresh-2' });
+    }
+    online = true; // the request itself got through: the network is back
+    const ok = init.headers.Authorization === `Bearer ${newAccess}`;
+    return { ok, status: ok ? 200 : 401, text: async () => (ok ? '{"ok":true}' : '') };
+  });
+  const session = make({ store, fetch });
+
+  assert.deepEqual(await apiOver(session, fetch).request('/api/bookings/my'), { ok: true });
+  assert.equal(store.snapshot().access, newAccess);
+});
+
+test('when the server has ended the session, a run-out token is not sent at all', async () => {
+  const store = memoryStore({ access: expired(), refresh: 'stale' });
+  const fetch = fakeFetch((url) => (url.endsWith('/api/auth/refresh') ? json(401, {}) : json(200, {})));
+  const session = make({ store, fetch });
+
+  await assert.rejects(apiOver(session, fetch).request('/api/bookings/my'), (e) => e.kind === 'signed_out');
+  assert.equal(fetch.calls.length, 1);
 });

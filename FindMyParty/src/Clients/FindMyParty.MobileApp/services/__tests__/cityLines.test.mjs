@@ -18,11 +18,15 @@ import {
   venueShareUrl,
   walkTail,
 } from '../../components/city/city-lines.ts';
+import { cityInstant } from '../cityTime.ts';
+
+/** A moment on the city's clock (month 0-based, like `new Date`), whatever zone this machine is in. */
+const cityAt = (y, m, d, h = 0, min = 0) => new Date(cityInstant(y, m + 1, d, h, min));
 
 const line = (pulse) => (pulse ? pulse.strong + pulse.rest : null);
-/** A local time today, as an ISO string. */
+/** A time on the city's clock today, as an ISO string. */
 const at = (hours, minutes = 0, dayOffset = 0) => {
-  const d = new Date(2026, 10, 13 + dayOffset, hours, minutes);
+  const d = cityAt(2026, 10, 13 + dayOffset, hours, minutes);
   return d.toISOString();
 };
 const NOW = Date.parse(at(23, 41));
@@ -100,8 +104,7 @@ test('the party row: line-up, genre, hours, and the weekday when it is not tonig
   const tonight = { lineupText: 'Lena K, DJ Proximus', genre: 'Techno', startsAt: at(23), endsAt: at(4, 0, 1) };
   assert.equal(partyLine(tonight, NOW), 'Lena K, DJ Proximus, Techno, 23:00–04:00');
   const later = { lineupText: null, genre: 'House', startsAt: at(23, 0, 1), endsAt: at(4, 0, 2) };
-  const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(later.startsAt).getDay()];
-  assert.equal(partyLine(later, NOW), `House, ${weekday} 23:00–04:00`);
+  assert.equal(partyLine(later, NOW), 'House, Sat 23:00–04:00');
 });
 
 test('the pass button carries the door price', () => {

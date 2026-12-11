@@ -6,7 +6,9 @@ import {
   SETTLE_MARGIN_MS,
   admittedOnline,
   applyResults,
+  batchFailureIsFinal,
   batchToSend,
+  doorKeys,
   dismissRefused,
   doorManifestKey,
   emptyQueue,
@@ -15,8 +17,11 @@ import {
   offlinePreview,
   pendingAdmits,
   pruneSettled,
+  otherManifestKeys,
   readQueue,
+  refuseBatch,
   refusedBanner,
+  storedPendingCount,
   writeQueue,
 } from '../doorQueue.ts';
 
@@ -241,4 +246,57 @@ test('settled entries of another party are kept when one party prunes, and a day
     ['other'],
   );
   assert.equal(pruneSettled(q, PARTY, T0 + 25 * 60 * 60_000).settled.length, 0);
+});
+
+test('the queue is kept with the account that scanned, and another account starts empty', () => {
+  const vules = { ...enqueue(emptyQueue('user-vule'), scan('s1', VULE, 1)) };
+  const stored = writeQueue(vules);
+
+  assert.equal(readQueue(stored, 'user-vule').pending.length, 1);
+  const milas = readQueue(stored, 'user-mila');
+  assert.equal(milas.owner, 'user-mila');
+  assert.equal(milas.pending.length, 0);
+  // Read with no account (sign-out warning), it is still the stored queue.
+  assert.equal(storedPendingCount(stored), 1);
+});
+
+test('a queue stored before owners were kept is taken on by the account that opens it', () => {
+  const legacy = JSON.stringify({ pending: [scan('s1', VULE, 1)], settled: [], refused: [] });
+  const q = readQueue(legacy, 'user-vule');
+  assert.equal(q.owner, 'user-vule');
+  assert.equal(q.pending.length, 1);
+  assert.equal(JSON.parse(writeQueue(q)).owner, 'user-vule');
+});
+
+test('a batch the server refuses as a whole leaves the queue for the banner and is not sent again', () => {
+  let q = enqueue(emptyQueue('u'), scan('s1', VULE, 1));
+  q = enqueue(q, scan('s2', MILA, 1));
+  const sent = batchToSend(q).map((item) => item.clientScanId);
+  // A scan made while the batch was out stays queued.
+  q = enqueue(q, scan('s3', MILA, 1));
+
+  const { queue, refused } = refuseBatch(q, sent, 'This account cannot scan at this door.');
+
+  assert.equal(refused.length, 2);
+  assert.deepEqual(queue.pending.map((p) => p.clientScanId), ['s3']);
+  assert.equal(refusedBanner(queue.refused), '2 offline scans were refused: This account cannot scan at this door.');
+  assert.equal(lookUp(manifest, T0, queue, VULE).outside, 2);
+  assert.equal(refuseBatch(queue, ['gone'], 'x').queue, queue);
+});
+
+test('only refusals that will not change by waiting end a batch', () => {
+  for (const kind of ['offline', 'server', 'rate_limited', undefined]) assert.equal(batchFailureIsFinal(kind), false, String(kind));
+  for (const kind of ['forbidden', 'invalid', 'signed_out', 'not_found', 'conflict']) assert.equal(batchFailureIsFinal(kind), true, kind);
+});
+
+test('saving one party list finds the other parties\' lists to remove, and sign-out finds every door key', () => {
+  const keys = [
+    doorManifestKey('p1'),
+    doorManifestKey('p2'),
+    DOOR_QUEUE_KEY,
+    '@findmyparty/door/context',
+    '@findmyparty/pass/b1',
+  ];
+  assert.deepEqual(otherManifestKeys(keys, 'p2'), [doorManifestKey('p1')]);
+  assert.deepEqual(doorKeys(keys), keys.slice(0, 4));
 });

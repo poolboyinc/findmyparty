@@ -6,17 +6,18 @@ import * as WebBrowser from 'expo-web-browser';
 import Constants from 'expo-constants';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CityPickerSheet, type CityPickerSheetRef } from '@/components/account/city-picker-sheet';
-import { emailSupport, SUPPORT_EMAIL } from '@/components/account/support';
+import { SUPPORT_EMAIL } from '@/components/account/support';
 import { Failed, Loading } from '@/components/afterglow/state';
 import { AuthHeader } from '@/components/ui/auth-header';
 import { SettingRow } from '@/components/ui/setting-row';
-import { PrivacyUrl, TermsUrl } from '@/constants/legal';
+import { PrivacyUrl, SupportUrl, TermsUrl } from '@/constants/legal';
 import { routes } from '@/constants/routes';
 import { useProfile, useUpdateProfile } from '@/hooks/queries';
 import { useHomeCity } from '@/hooks/useHomeCity';
-import { authService } from '@/services/authService';
+import { authService, doorScansWaiting } from '@/services/authService';
 import { errorText } from '@/services/errorText';
 import { forgetPendingLink } from '@/services/pendingLink';
+import { PUSH_ENABLED } from '@/services/push';
 import { queryClient } from '@/services/queryClient';
 import { colors, layout, radii, spacing, typography } from '@/theme';
 import type { Me } from '@/types/api';
@@ -53,8 +54,9 @@ function SwitchRow({ label, value, onChange }: { label: string; value: boolean; 
 }
 
 /**
- * Settings, behind the square on Me: edit profile, your sound, city, the three notification switches,
- * help and the legal pages, log out, delete account, and the version.
+ * Settings, behind the square on Me: edit profile, your sound, city, the three notification switches
+ * (only in builds with push), support and the legal pages, log out, delete account, and the version.
+ * Support, the legal pages, log out and delete account show even when the account could not be loaded.
  */
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
@@ -102,8 +104,14 @@ export default function SettingsScreen() {
     router.replace('/onboarding');
   };
 
-  const confirmLogOut = () => {
-    Alert.alert('Log out?', undefined, [
+  const confirmLogOut = async () => {
+    // A host who also scanned at the door may have scans that never reached the server; logging out deletes them.
+    const waiting = await doorScansWaiting().catch(() => 0);
+    const message =
+      waiting > 0
+        ? `${waiting === 1 ? '1 offline scan' : `${waiting} offline scans`} not sent yet. Logging out deletes ${waiting === 1 ? 'it' : 'them'}.`
+        : undefined;
+    Alert.alert('Log out?', message, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Log out',
@@ -140,8 +148,9 @@ export default function SettingsScreen() {
     );
   };
 
+  // The build number is the one baked into this binary (CFBundleVersion); EAS sets it per build.
   const version = Constants.expoConfig?.version;
-  const build = Constants.expoConfig?.ios?.buildNumber;
+  const build = Constants.platform?.ios?.buildNumber ?? Constants.expoConfig?.ios?.buildNumber;
   const versionLabel = version ? `Version ${version}${build ? ` (${build})` : ''}` : null;
 
   if (leaving) {
@@ -175,44 +184,32 @@ export default function SettingsScreen() {
               <SettingRow label="City" value={city?.name} onPress={() => cityPicker.current?.present()} />
             </View>
 
-            <Text style={styles.section} accessibilityRole="header">
-              Notifications
-            </Text>
-            <View style={styles.group}>
-              {CATEGORIES.map(({ key, label }, index) => (
-                <View key={key}>
-                  {index > 0 ? <Divider /> : null}
-                  <SwitchRow
-                    label={label}
-                    value={pending[key] ?? me.notifications[key]}
-                    onChange={(next) => setCategory(key, next)}
-                  />
+            {PUSH_ENABLED ? (
+              <>
+                <Text style={styles.section} accessibilityRole="header">
+                  Notifications
+                </Text>
+                <View style={styles.group}>
+                  {CATEGORIES.map(({ key, label }, index) => (
+                    <View key={key}>
+                      {index > 0 ? <Divider /> : null}
+                      <SwitchRow
+                        label={label}
+                        value={pending[key] ?? me.notifications[key]}
+                        onChange={(next) => setCategory(key, next)}
+                      />
+                    </View>
+                  ))}
                 </View>
-              ))}
-            </View>
-            {switchError ? (
-              <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
-                {switchError}
-              </Text>
-            ) : (
-              <Text style={styles.note}>Your pass and the door always reach you.</Text>
-            )}
-
-            <View style={[styles.group, styles.groupAfter]}>
-              <SettingRow label="Help" onPress={() => emailSupport()} />
-              <Divider />
-              <SettingRow label="Terms" onPress={() => void WebBrowser.openBrowserAsync(TermsUrl)} />
-              <Divider />
-              <SettingRow label="Privacy" onPress={() => void WebBrowser.openBrowserAsync(PrivacyUrl)} />
-            </View>
-
-            <View style={[styles.group, styles.groupAfter]}>
-              <SettingRow label="Log out" onPress={confirmLogOut} showChevron={false} />
-              <Divider />
-              <SettingRow label="Delete account" variant="destructive" onPress={confirmDelete} />
-            </View>
-
-            {versionLabel ? <Text style={styles.version}>{versionLabel}</Text> : null}
+                {switchError ? (
+                  <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
+                    {switchError}
+                  </Text>
+                ) : (
+                  <Text style={styles.note}>Your pass and the door always reach you.</Text>
+                )}
+              </>
+            ) : null}
           </>
         ) : profile.isError ? (
           <View style={styles.state}>
@@ -223,6 +220,22 @@ export default function SettingsScreen() {
             <Loading />
           </View>
         )}
+
+        <View style={[styles.group, styles.groupAfter]}>
+          <SettingRow label="Support" onPress={() => void WebBrowser.openBrowserAsync(SupportUrl)} />
+          <Divider />
+          <SettingRow label="Terms" onPress={() => void WebBrowser.openBrowserAsync(TermsUrl)} />
+          <Divider />
+          <SettingRow label="Privacy" onPress={() => void WebBrowser.openBrowserAsync(PrivacyUrl)} />
+        </View>
+
+        <View style={[styles.group, styles.groupAfter]}>
+          <SettingRow label="Log out" onPress={confirmLogOut} showChevron={false} />
+          <Divider />
+          <SettingRow label="Delete account" variant="destructive" onPress={confirmDelete} />
+        </View>
+
+        {versionLabel ? <Text style={styles.version}>{versionLabel}</Text> : null}
       </ScrollView>
 
       <CityPickerSheet ref={cityPicker} />
@@ -292,7 +305,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.xl,
   },
   state: {
-    minHeight: 240,
+    minHeight: 160,
     justifyContent: 'center',
   },
   leaving: {

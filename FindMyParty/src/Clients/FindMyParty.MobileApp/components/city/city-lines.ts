@@ -1,5 +1,6 @@
 // The sentences and small decisions of the City screen (S-04 to S-09, S-19), kept out of React.
 // Pure: no React Native, no `@/` imports, so services/__tests__/cityLines.test.mjs runs it in plain Node.
+import { cityClock, cityNightEnd, cityWeekday } from '../../services/cityTime.ts';
 
 /** The line under the city's name: a bold part and the rest, e.g. "1,200+" and " out tonight, 14 venues lit". */
 export type Pulse = {
@@ -32,15 +33,14 @@ function two(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-/** "23:00" in the phone's own time; a bare "01:00" is passed through; '' when it cannot be read. */
+/** "23:00" on the city's clock; a bare "01:00" is passed through; '' when it cannot be read. */
 export function clockText(at: string | null | undefined): string {
   if (!at) return '';
   if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(at)) {
     const [hours, minutes] = at.split(':');
     return `${two(Number(hours))}:${minutes}`;
   }
-  const d = new Date(at);
-  return Number.isNaN(d.getTime()) ? '' : `${two(d.getHours())}:${two(d.getMinutes())}`;
+  return cityClock(at);
 }
 
 // ── The pulse line ──────────────────────────────────────────────────────────
@@ -147,15 +147,6 @@ export function friendsHereText(here: { count: number; names: readonly string[] 
   return `${first} and ${rest} ${rest === 1 ? 'friend' : 'friends'} are here`;
 }
 
-/** When the night that `now` belongs to ends: the next six in the morning, phone time. */
-function nightEnds(now: number): number {
-  const d = new Date(now);
-  const end = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 6);
-  if (d.getHours() >= 6) end.setDate(end.getDate() + 1);
-  return end.getTime();
-}
-
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
 /**
  * The party row's second line: "Lena K, DJ Proximus, Techno, 23:00–04:00", with the weekday in
@@ -169,7 +160,7 @@ export function partyLine(
   const to = clockText(party.endsAt);
   let hours = from && to ? `${from}–${to}` : from;
   const start = party.startsAt ? Date.parse(party.startsAt) : NaN;
-  if (hours && Number.isFinite(start) && start >= nightEnds(now)) hours = `${WEEKDAYS[new Date(start).getDay()]} ${hours}`;
+  if (hours && Number.isFinite(start) && start >= cityNightEnd(now)) hours = `${cityWeekday(start)} ${hours}`;
   return joinParts([party.lineupText, party.genre, hours]);
 }
 
@@ -226,7 +217,7 @@ export function walkTail(
   const end = party?.endsAt ? Date.parse(party.endsAt) : NaN;
   if (Number.isFinite(start) && (!Number.isFinite(end) || end > now)) {
     if (start <= now) parts.push('doors open');
-    else if (start < nightEnds(now)) parts.push(`doors at ${clockText(party?.startsAt)}`);
+    else if (start < cityNightEnd(now)) parts.push(`doors at ${clockText(party?.startsAt)}`);
   }
   if (passReady) parts.push('your pass is ready');
   return parts.length ? `, ${parts.join(', ')}` : '';

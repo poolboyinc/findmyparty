@@ -205,3 +205,18 @@ export function venueOfBuilding(
 export function inflate(ring: Position[], center: LngLat, factor: number): Position[] {
   return ring.map(([lng, lat]) => [center[0] + (lng - center[0]) * factor, center[1] + (lat - center[1]) * factor]);
 }
+
+/**
+ * Whether a point is inside the map's visible bounds (`MapView.getVisibleBounds()`: two opposite corners,
+ * `[lng, lat]` each, north-east first). Only venues in view can have their building found, so only those
+ * are looked for.
+ */
+export function inVisibleBounds(at: LngLat, bounds: readonly Position[] | null | undefined): boolean {
+  if (!bounds || bounds.length < 2) return true; // unknown: let the map try
+  const [a, b] = bounds;
+  const west = Math.min(a[0], b[0]);
+  const east = Math.max(a[0], b[0]);
+  const south = Math.min(a[1], b[1]);
+  const north = Math.max(a[1], b[1]);
+  return at[0] >= west && at[0] <= east && at[1] >= south && at[1] <= north;
+}

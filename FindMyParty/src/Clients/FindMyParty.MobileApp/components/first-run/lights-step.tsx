@@ -42,14 +42,17 @@ type Props = {
 
 /**
  * Step 2 of first run, "Turn the lights on." (S-03). The city is dark, with one cyan dot for you, and the
- * words explain location before the system asks. "Light up my city" shows the iOS prompt when it can still
- * show; on a yes the beams come on, then first run ends. A no, or a phone that already decided, simply goes on.
- * "Not now, let me pick a city" opens the city picker; choosing a city ends first run.
+ * words explain location before the system asks. One button, "Continue", always goes to the iOS prompt
+ * (App Review 5.1.1(iv): nothing on this screen may skip it). On a yes the beams come on, then first run ends.
+ * Only after a no (or on a phone that already said no) does the step offer the city picker instead;
+ * picking a city, or "Not now", ends first run.
  */
 export function LightsStep({ width, onDone }: Props) {
   const insets = useSafeAreaInsets();
   const [busy, setBusy] = useState(false);
   const [lit, setLit] = useState(false);
+  /** Location was refused: the step offers to pick a city instead. */
+  const [denied, setDenied] = useState(false);
   const state = useRef<Promise<'ask' | 'granted' | 'decided'> | null>(null);
   const picker = useRef<CityPickerSheetRef>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -77,7 +80,7 @@ export function LightsStep({ width, onDone }: Props) {
     }
     if (!granted) {
       setBusy(false);
-      onDone();
+      setDenied(true);
       return;
     }
     // The lights come on over the city, then the app opens on it.
@@ -97,24 +100,30 @@ export function LightsStep({ width, onDone }: Props) {
       <View style={[styles.bottom, { paddingBottom: insets.bottom + spacing.sm }]}>
         <Text style={styles.step}>Step 2 of 2</Text>
         <Display size="lg" accessibilityRole="header" style={styles.title}>
-          {'Turn the\nlights on.'}
+          {denied ? 'Pick your\ncity.' : 'Turn the\nlights on.'}
         </Display>
-        <Text style={styles.lede}>
-          We use your location to show what is glowing near you and to walk you there. It is never shown to anyone
-          unless you switch on Friends.
+        <Text style={styles.lede} accessibilityLiveRegion="polite">
+          {denied
+            ? 'No problem. Choose the city you go out in. You can turn on location later in Settings.'
+            : 'We use your location to show what is glowing near you and to walk you there. Your location is never shared. With Friends on, friends only see the venue you were scanned into.'}
         </Text>
-        <FlatButton label="Light up my city" tone="action" onPress={lightUp} loading={busy} />
-        <Pressable
-          onPress={() => picker.current?.present()}
-          disabled={busy}
-          hitSlop={layout.hitSlop}
-          style={styles.later}
-          accessibilityRole="button"
-          accessibilityLabel="Not now, let me pick a city"
-          accessibilityHint="Goes on without your location, in the city you pick"
-        >
-          {({ pressed }) => <Text style={[styles.laterText, pressed && styles.laterPressed]}>Not now, let me pick a city</Text>}
-        </Pressable>
+        {denied ? (
+          <>
+            <FlatButton label="Pick a city" tone="action" onPress={() => picker.current?.present()} />
+            <Pressable
+              onPress={onDone}
+              hitSlop={layout.hitSlop}
+              style={styles.later}
+              accessibilityRole="button"
+              accessibilityLabel="Not now"
+              accessibilityHint="Goes on without your location"
+            >
+              {({ pressed }) => <Text style={[styles.laterText, pressed && styles.laterPressed]}>Not now</Text>}
+            </Pressable>
+          </>
+        ) : (
+          <FlatButton label="Continue" tone="action" onPress={lightUp} loading={busy} />
+        )}
       </View>
 
       <CityPickerSheet ref={picker} onPicked={onDone} />

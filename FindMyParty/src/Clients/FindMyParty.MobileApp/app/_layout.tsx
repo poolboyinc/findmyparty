@@ -1,8 +1,8 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
-import { Stack, usePathname, useRouter, useSegments, type Href } from 'expo-router';
+import { DarkTheme, ThemeProvider } from '@react-navigation/native';
+import { Stack, usePathname, useRouter, useSegments, type ErrorBoundaryProps, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, StyleSheet, Text, View } from 'react-native';
 import { QueryClientProvider, focusManager } from '@tanstack/react-query';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
@@ -10,14 +10,17 @@ import 'react-native-reanimated';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 
+import { SignInPromptHost } from '@/components/account/sign-in-prompt-host';
+import { FlatButton } from '@/components/account/provider-button';
+import { Display } from '@/components/afterglow/text';
 import { LocalDataUpload } from '@/components/app/local-data-upload';
 import { PushRegistrar } from '@/components/app/push-registrar';
 import { ScanMomentHost } from '@/components/pass/scan-moment-host';
-import { useColorScheme } from '@/hooks/use-color-scheme';
 import { primeHomeCity } from '@/hooks/useHomeCity';
 import { authService } from '@/services/authService';
 import { rememberLink, takePendingLink } from '@/services/pendingLink';
 import { queryClient } from '@/services/queryClient';
+import { colors, layout, spacing, typography } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -27,6 +30,16 @@ export const unstable_settings = {
 
 /** Open to anyone, signed in or not. `admin` guards itself (components/host/use-host-gate.ts). */
 const PUBLIC_ROUTES = ['onboarding', 'login', 'register', 'forgot-password', 'reset-password', 'recap', 'admin'];
+
+/**
+ * Open to look around without an account (App Review 5.1.1(v)): the map and Tonight, parties and venues.
+ * Pass, Glow, Me (in `(tabs)`) and Friends show their own "Sign in" (components/account/sign-in-wall.tsx);
+ * anything that needs an account asks first (services/signInPrompt.ts).
+ */
+const BROWSE_ROUTES = ['(tabs)', 'party', 'venue', 'friends'];
+
+/** Whether the last check found a session, so a session that ends while browsing clears the cache once. */
+let lastSignedIn: boolean | null = null;
 
 /**
  * Links that are opened from outside and need an account (`invite/[handle]`, `guest-pass/[token]`).
@@ -55,23 +68,31 @@ function useProtectedRoute() {
       return;
     }
 
-    // For all other routes, verify authentication
+    // For all other routes, verify authentication. A session that cannot be read counts as signed out.
     let cancelled = false;
-    authService.isAuthenticated().then((authenticated) => {
-      if (cancelled) return;
-      if (!authenticated) {
-        // Opened from a link that needs an account: remember it, so signing in leads back to it.
-        if (RETURN_ROUTES.includes(root)) rememberLink(pathname);
-        // The session is over: forget the last user's cached data before anyone else signs in.
-        queryClient.clear();
-        router.replace('/onboarding');
-      } else if (root === '(tabs)') {
-        // Signed in and through first run: open the link that was waiting, if there is one.
-        const link = takePendingLink();
-        if (link) router.push(link as Href);
-      }
-      setChecked(true);
-    });
+    authService
+      .isAuthenticated()
+      .catch(() => false)
+      .then((authenticated) => {
+        if (cancelled) return;
+        const wasSignedIn = lastSignedIn;
+        lastSignedIn = authenticated;
+        if (!authenticated && BROWSE_ROUTES.includes(root)) {
+          // Looking around signed out is fine. If a session just ended, forget that user's cached data.
+          if (wasSignedIn) queryClient.clear();
+        } else if (!authenticated) {
+          // Opened from a link that needs an account: remember it, so signing in leads back to it.
+          if (RETURN_ROUTES.includes(root)) rememberLink(pathname);
+          // The session is over: forget the last user's cached data before anyone else signs in.
+          queryClient.clear();
+          router.replace('/onboarding');
+        } else if (root === '(tabs)') {
+          // Signed in and through first run: open the link that was waiting, if there is one.
+          const link = takePendingLink();
+          if (link) router.push(link as Href);
+        }
+        setChecked(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -80,8 +101,25 @@ function useProtectedRoute() {
   return checked;
 }
 
+/**
+ * Shown instead of a screen that crashed while drawing (expo-router renders it for any route below).
+ * "Try again" draws the screen once more.
+ */
+export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+  return (
+    <View style={styles.error}>
+      <Display size="lg" accessibilityRole="header">
+        Something went wrong
+      </Display>
+      <Text style={styles.errorText}>This screen did not load. Try again, and if it keeps happening, restart the app.</Text>
+      <View style={styles.errorButton}>
+        <FlatButton label="Try again" tone="action" onPress={() => void retry()} />
+      </View>
+    </View>
+  );
+}
+
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
   useProtectedRoute();
 
   // Server data refreshes when the app comes back to the front.
@@ -93,21 +131,24 @@ export default function RootLayout() {
   // The phone's stored city is read before the first screen asks for a city's parties and venues.
   useEffect(() => primeHomeCity(queryClient), []);
 
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     Coolvetica: require('@/assets/fonts/coolvetica.ttf'),
   });
+  // A font that fails to load must not keep the app on the splash: draw with the system font instead.
+  const ready = fontsLoaded || !!fontError;
 
   useEffect(() => {
-    if (fontsLoaded) SplashScreen.hideAsync();
-  }, [fontsLoaded]);
+    if (ready) SplashScreen.hideAsync().catch(() => {});
+  }, [ready]);
 
-  if (!fontsLoaded) return null;
+  if (!ready) return null;
 
   return (
     <QueryClientProvider client={queryClient}>
     <GestureHandlerRootView style={{ flex: 1 }}>
       <BottomSheetModalProvider>
-        <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+        {/* The app is dark only (app.json `userInterfaceStyle`), whatever the phone is set to. */}
+        <ThemeProvider value={DarkTheme}>
           <Stack initialRouteName="splash">
             <Stack.Screen name="splash" options={{ headerShown: false, animation: 'none' }} />
             <Stack.Screen name="onboarding" options={{ headerShown: false, animation: 'fade' }} />
@@ -136,6 +177,7 @@ export default function RootLayout() {
           <PushRegistrar />
           <LocalDataUpload />
           <ScanMomentHost />
+          <SignInPromptHost />
           <StatusBar style="light" />
         </ThemeProvider>
       </BottomSheetModalProvider>
@@ -143,3 +185,20 @@ export default function RootLayout() {
     </QueryClientProvider>
   );
 }
+
+const styles = StyleSheet.create({
+  error: {
+    flex: 1,
+    justifyContent: 'center',
+    backgroundColor: colors.bg,
+    paddingHorizontal: layout.screenMargin,
+    gap: spacing.md,
+  },
+  errorText: {
+    ...typography.subheadline,
+    color: colors.labelSecondary,
+  },
+  errorButton: {
+    marginTop: spacing.base,
+  },
+});

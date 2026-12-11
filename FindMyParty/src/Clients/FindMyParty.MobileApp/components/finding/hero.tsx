@@ -1,5 +1,5 @@
-import type { ComponentProps, ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useState, type ComponentProps, type ReactNode } from 'react';
+import { RefreshControl, StyleSheet, View } from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
@@ -52,12 +52,18 @@ export function SquareControl({ sfSymbol, ionicon, onPress, accessibilityLabel, 
   );
 }
 
+/** Back, or to the tabs when this page was opened straight from a link and there is nothing behind it. */
+export function goBackOrHome() {
+  if (router.canGoBack()) router.back();
+  else router.replace('/(tabs)');
+}
+
 export function BackControl({ tone }: { tone?: ControlProps['tone'] }) {
   return (
     <SquareControl
       sfSymbol="chevron.left"
       ionicon="chevron-back"
-      onPress={() => router.back()}
+      onPress={goBackOrHome}
       accessibilityLabel="Back"
       tone={tone}
     />
@@ -95,6 +101,8 @@ type HeroScrollProps = {
   actions?: ReactNode;
   /** Room to leave under the content, e.g. for a fixed bottom bar. */
   bottomSpace?: number;
+  /** Pull to refresh: what to read again. The spinner stays until it settles. */
+  onRefresh?: () => Promise<unknown>;
   children: ReactNode;
 };
 
@@ -112,8 +120,18 @@ export function HeroScroll({
   heroHeight,
   actions,
   bottomSpace = 0,
+  onRefresh,
   children,
 }: HeroScrollProps) {
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = onRefresh
+    ? () => {
+        setRefreshing(true);
+        onRefresh()
+          .catch(() => {})
+          .finally(() => setRefreshing(false));
+      }
+    : undefined;
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
   const barHeight = insets.top + spacing.sm + CONTROL + spacing.sm;
@@ -157,6 +175,16 @@ export function HeroScroll({
         scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: bottomSpace }}
+        refreshControl={
+          refresh ? (
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={refresh}
+              tintColor={colors.label}
+              progressViewOffset={insets.top + CONTROL}
+            />
+          ) : undefined
+        }
       >
         <Animated.View style={[{ height: heroHeight }, heroStyle]}>
           <Poster

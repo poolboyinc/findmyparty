@@ -14,13 +14,16 @@ import { lineUp } from '@/components/finding/lineup';
 import { openInMaps, useAreaLabel, useDistanceText } from '@/components/finding/place';
 import { shareLink } from '@/components/finding/share';
 import { useNow } from '@/components/finding/use-now';
+import { ReportContentButton } from '@/components/report/report-content-button';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { SectionHeader } from '@/components/ui/section-header';
 import { routes } from '@/constants/routes';
-import { useParty } from '@/hooks/queries';
+import { holdsLivePass } from '@/components/city/city-lines';
+import { useMyBookings, useParty } from '@/hooks/queries';
 import { useSavedItems } from '@/hooks/useSaved';
 import { guestLimit } from '@/services/bookingAttempt';
 import { crowdText } from '@/services/crowd';
+import { withAccount } from '@/services/signInPrompt';
 import { colors, layout, radii, spacing, typography } from '@/theme';
 
 /** Share of the screen's height the poster takes. */
@@ -42,6 +45,8 @@ export default function PartyScreen() {
   const distance = useDistanceText(party?.latitude, party?.longitude);
   const { isSaved, toggle: toggleSaved } = useSavedItems();
   const sheetRef = useRef<CheckoutSheetRef>(null);
+  // Signed out this fails at once without a request, and the page offers "Get pass" as before.
+  const bookings = useMyBookings();
 
   if (isPending) {
     return (
@@ -59,6 +64,8 @@ export default function PartyScreen() {
   }
 
   const over = isOver(party, now);
+  // One pass per party: someone who already has one is taken to it, not offered a second.
+  const hasPass = holdsLivePass(bookings.data ?? [], party.id, now);
   const soldOut = party.isSoldOut || guestLimit(party.remainingCapacity) < 1;
   const free = !(party.price > 0);
   const saved = isSaved('party', party.id);
@@ -93,6 +100,7 @@ export default function PartyScreen() {
         overlap={OVERLAP}
         heroHeight={Math.round(windowHeight * HERO_SHARE)}
         bottomSpace={(over ? insets.bottom : barHeight) + spacing.xl}
+        onRefresh={() => Promise.all([refetch(), bookings.refetch()])}
         actions={
           <>
             <SquareControl
@@ -194,17 +202,24 @@ export default function PartyScreen() {
           </InfoCard>
 
           {party.description ? <Text style={styles.description}>{party.description}</Text> : null}
+          <View style={styles.report}>
+            <ReportContentButton kind="party" id={party.id} />
+          </View>
         </View>
       </HeroScroll>
 
       {over ? null : (
         <View style={[styles.bar, { paddingBottom: insets.bottom + spacing.base }]}>
-          <PrimaryButton
-            label={soldOut ? 'Sold out' : free ? 'Get pass, free' : `Get pass for ${priceText(party.price)}`}
-            disabled={soldOut}
-            onPress={() => sheetRef.current?.present()}
-            accessibilityHint={free ? 'Choose how many guests' : 'Choose how many guests. You pay at the door.'}
-          />
+          {hasPass ? (
+            <PrimaryButton label="Show pass" onPress={() => router.dismissTo(routes.pass)} accessibilityHint="Opens the Pass tab" />
+          ) : (
+            <PrimaryButton
+              label={soldOut ? 'Sold out' : free ? 'Get pass, free' : `Get pass for ${priceText(party.price)}`}
+              disabled={soldOut}
+              onPress={() => void withAccount(() => sheetRef.current?.present(), 'You need an account to take a pass.')}
+              accessibilityHint={free ? 'Choose how many guests' : 'Choose how many guests. You pay at the door.'}
+            />
+          )}
         </View>
       )}
 
@@ -271,6 +286,9 @@ const styles = StyleSheet.create({
     ...typography.subheadline,
     color: colors.labelSecondary,
     marginTop: spacing.lg,
+  },
+  report: {
+    marginTop: spacing.xl,
   },
   bar: {
     position: 'absolute',

@@ -102,12 +102,20 @@ function Scanner({ focused }: { focused: boolean }) {
     if (listParty && listTime) listArrived(listParty, listTime);
   }, [listParty, listTime, listArrived]);
 
-  // Leaving the tab switches the torch off; the camera itself is unmounted below.
+  // Leaving the tab switches the torch off; the camera itself is unmounted below. Coming back tries the
+  // camera again: whatever stopped it (another app holding it, a call) may be over.
   useFocusEffect(
     useCallback(() => {
+      setCameraError(null);
       return () => setTorch(false);
     }, []),
   );
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') setCameraError(null);
+    });
+    return () => sub.remove();
+  }, []);
 
   const handleBarcode = useCallback(
     (result: BarcodeScanningResult) => {
@@ -144,11 +152,19 @@ function Scanner({ focused }: { focused: boolean }) {
           {banner ? <RefusedBanner text={banner} onDismiss={queue.dismissRefused} /> : null}
         </View>
 
-        <View style={styles.middle} pointerEvents="none">
+        <View style={styles.middle} pointerEvents={cameraError ? 'box-none' : 'none'}>
           {cameraError ? (
             <View style={styles.block}>
               <Text style={styles.blockLabel}>The camera could not start.</Text>
               <Text style={styles.hint}>{cameraError}</Text>
+              <PressableScale
+                onPress={() => setCameraError(null)}
+                style={styles.tryAgain}
+                accessibilityRole="button"
+                accessibilityLabel="Try the camera again"
+              >
+                <Text style={styles.tryAgainLabel}>Try again</Text>
+              </PressableScale>
             </View>
           ) : (
             <>
@@ -241,6 +257,16 @@ const styles = StyleSheet.create({
   hint: {
     ...typography.footnote,
     color: colors.labelSecondary,
+  },
+  tryAgain: {
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  tryAgainLabel: {
+    ...typography.subheadline,
+    fontWeight: '600',
+    color: colors.tint,
   },
   bottom: {
     flexDirection: 'row',

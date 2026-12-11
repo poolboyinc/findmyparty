@@ -1,43 +1,32 @@
-// How the host screens write times and money. Local time, 24-hour; euros, no trailing ".00".
-
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
-const DAY_MS = 24 * 60 * 60_000;
-
-function pad(n: number): string {
-  return n < 10 ? `0${n}` : String(n);
-}
+// How the host screens write times and money. The city's clock, 24-hour; euros, no trailing ".00".
+import { cityClock, cityDate, cityDayNumber, cityShortDate, cityWeekday } from '../../services/cityTime.ts';
 
 function toDate(value: string | number | Date): Date | null {
   const d = value instanceof Date ? value : new Date(value);
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-function startOfDay(d: Date): number {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-}
-
-/** "23:00" in the phone's time. Empty when the value is not a date. */
+/** "23:00" on the city's clock. Empty when the value is not a date. */
 export function clock(value: string | number | Date): string {
   const d = toDate(value);
-  return d ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : '';
+  return d ? cityClock(d) : '';
 }
 
 /** "Tonight", "Tomorrow", "Fri" within the week, otherwise "Fri 13 Nov". */
 export function dayWord(value: string | number | Date, now: number = Date.now()): string {
   const d = toDate(value);
   if (!d) return '';
-  const days = Math.round((startOfDay(d) - startOfDay(new Date(now))) / DAY_MS);
+  const days = cityDayNumber(d) - cityDayNumber(now);
   if (days === 0) return 'Tonight';
   if (days === 1) return 'Tomorrow';
-  if (days > 1 && days < 7) return WEEKDAYS[d.getDay()];
-  return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  if (days > 1 && days < 7) return cityWeekday(d);
+  return cityDate(d);
 }
 
 /** "Fri 13": the short date for a chooser. */
 export function shortDate(value: string | number | Date): string {
   const d = toDate(value);
-  return d ? `${WEEKDAYS[d.getDay()]} ${d.getDate()}` : '';
+  return d ? cityShortDate(d) : '';
 }
 
 /** "Tonight 23:00", "Fri 23:00". */

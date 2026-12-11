@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -15,6 +15,7 @@ import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useConfirmDiscard } from '@/components/admin/use-confirm-discard';
 import { PressableScale } from '@/components/afterglow/motion';
 import { Failed, Loading } from '@/components/afterglow/state';
 import { SIGN_PRESETS } from '@/components/signs/presets';
@@ -30,6 +31,7 @@ import {
 } from '@/components/signs/sign-text';
 import { SignTile } from '@/components/signs/sign-tile';
 import { useHostVenue, useSignOptions, useUploadSignArtwork } from '@/hooks/queries';
+import { cityClock } from '@/services/cityTime';
 import { errorText } from '@/services/errorText';
 import { colors, layout, radii, spacing, typography } from '@/theme';
 
@@ -58,6 +60,10 @@ export default function SignArtworkScreen() {
   const [presetId, setPresetId] = useState(resolved.preset.id);
   const [artworkUrl, setArtworkUrl] = useState<string | null>(resolved.artworkUrl);
   const [imageNotice, setImageNotice] = useState<string | null>(null);
+  // Any choice made here. "Done" sets `kept` so leaving then does not ask about discarding.
+  const [changed, setChanged] = useState(false);
+  const [kept, setKept] = useState(false);
+  useConfirmDiscard(changed && !kept);
 
   const parties = options.data?.parties ?? [];
   const preset = SIGN_PRESETS.find((p) => p.id === presetId) ?? resolved.preset;
@@ -67,6 +73,7 @@ export default function SignArtworkScreen() {
 
   const pickParty = (id: string | null) => {
     Haptics.selectionAsync();
+    setChanged(true);
     setPartyId(id);
     // Words nobody wrote follow the party.
     if (!wordsEdited) {
@@ -81,7 +88,7 @@ export default function SignArtworkScreen() {
       Alert.alert('Photos are off', 'Allow FindMyParty to read your photos in Settings to add an image.');
       return;
     }
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [2, 1], quality: 0.85 });
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [2, 1], quality: 0.7 });
     if (result.canceled || !result.assets[0]) return;
     const asset = result.assets[0];
     if (asset.fileSize && asset.fileSize > MAX_IMAGE_BYTES) {
@@ -90,7 +97,10 @@ export default function SignArtworkScreen() {
     }
     setImageNotice(null);
     upload.mutate(asset.uri, {
-      onSuccess: (answer) => setArtworkUrl(answer.artworkUrl),
+      onSuccess: (answer) => {
+        setChanged(true);
+        setArtworkUrl(answer.artworkUrl);
+      },
       onError: (error) => setImageNotice(errorText(error)),
     });
   };
@@ -102,8 +112,13 @@ export default function SignArtworkScreen() {
       return;
     }
     setSignDraft({ partyId, text: wordsEdited ? text : '', presetId, artworkUrl });
-    router.back();
+    setKept(true);
   };
+
+  // Leaves once the "kept" render is in, so the discard question is already off.
+  useEffect(() => {
+    if (kept) router.back();
+  }, [kept]);
 
   let parts: ReactNode;
   if (!options.data && options.isError) {
@@ -133,6 +148,7 @@ export default function SignArtworkScreen() {
           onChangeText={(raw) => {
             setInput(limitSignInput(raw));
             setWordsEdited(true);
+            setChanged(true);
           }}
           multiline
           autoCapitalize="characters"
@@ -153,7 +169,10 @@ export default function SignArtworkScreen() {
             return (
               <PressableScale
                 key={p.id}
-                onPress={() => setPresetId(p.id)}
+                onPress={() => {
+                  setPresetId(p.id);
+                  setChanged(true);
+                }}
                 style={[styles.swatchRing, chosen && styles.swatchRingOn]}
                 accessibilityRole="radio"
                 accessibilityLabel={p.name}
@@ -206,7 +225,10 @@ export default function SignArtworkScreen() {
           </View>
           {artworkUrl && !upload.isPending ? (
             <Pressable
-              onPress={() => setArtworkUrl(null)}
+              onPress={() => {
+                setArtworkUrl(null);
+                setChanged(true);
+              }}
               hitSlop={layout.hitSlop}
               accessibilityRole="button"
               style={styles.remove}
@@ -257,10 +279,9 @@ export default function SignArtworkScreen() {
 
 /** "Tonight, 23:00" or "Fri 14, 23:00". */
 function partyWhen(startsAt: string, now: Date): string {
-  const d = new Date(startsAt);
-  if (Number.isNaN(d.getTime())) return '';
+  const time = cityClock(startsAt);
+  if (!time) return '';
   const night = nightWord(startsAt, now);
-  const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   return `${night === 'tonight' ? 'Tonight' : night}, ${time}`;
 }
 

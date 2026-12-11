@@ -15,6 +15,10 @@ import {
   splitBookings,
   venueLine,
 } from '../../components/pass/format.ts';
+import { cityInstant } from '../cityTime.ts';
+
+/** A moment on the city's clock (month 0-based, like `new Date`), whatever zone this machine is in. */
+const cityAt = (y, m, d, h = 0, min = 0) => new Date(cityInstant(y, m + 1, d, h, min));
 
 const NOW = Date.UTC(2026, 10, 13, 22, 0, 0);
 const LATER = new Date(NOW + 5 * 3_600_000).toISOString();
@@ -126,6 +130,6 @@ test('a dead pass says why', () => {
   assert.equal(deadPassLine('Confirmed', false, null), null);
   assert.equal(deadPassLine('Cancelled', false, null), 'This booking was cancelled.');
   assert.equal(deadPassLine('Cancelled', true, null), 'This pass was taken back.');
-  const held = new Date(2026, 10, 14, 0, 30).toISOString();
+  const held = cityAt(2026, 10, 14, 0, 30).toISOString();
   assert.equal(deadPassLine('Expired', false, held), 'This pass was held until 00:30. The spot went back to the door.');
 });

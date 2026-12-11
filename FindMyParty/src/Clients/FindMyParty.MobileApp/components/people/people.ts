@@ -1,6 +1,7 @@
 // Friends screens (S-09): what a person row offers, the "invisible tonight" line, report reasons.
 // Pure, tested in services/__tests__/people.test.mjs.
 
+import { cityClock, cityDate, cityDayNumber } from '../../services/cityTime.ts';
 import type { Relation, ReportReason } from '../../types/api.ts';
 
 export type PersonAction = 'request' | 'withdraw' | 'accept' | 'unblock' | null;
@@ -29,19 +30,12 @@ export function relationButton(relation: Relation): RelationButton {
   }
 }
 
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAY = 24 * 60 * 60_000;
-const two = (n: number) => String(n).padStart(2, '0');
 
 function parse(iso: string | null | undefined): Date | null {
   if (!iso) return null;
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? null : date;
-}
-
-function dayNumber(date: Date): number {
-  return Math.round(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY);
 }
 
 /** True while "Invisible tonight" is on: `invisibleUntil` is set and still ahead. */
@@ -50,15 +44,15 @@ export function isInvisible(invisibleUntil: string | null | undefined, now: Date
   return !!until && until.getTime() > now.getTime();
 }
 
-/** "Hidden until 12:00 tomorrow" under the "Invisible tonight" switch; null when it is off. Local time. */
+/** "Hidden until 12:00 tomorrow" under the "Invisible tonight" switch; null when it is off. City time. */
 export function invisibleText(invisibleUntil: string | null | undefined, now: Date): string | null {
   const until = parse(invisibleUntil);
   if (!until || until.getTime() <= now.getTime()) return null;
-  const time = `${two(until.getHours())}:${two(until.getMinutes())}`;
-  const days = dayNumber(until) - dayNumber(now);
+  const time = cityClock(until);
+  const days = cityDayNumber(until) - cityDayNumber(now);
   if (days <= 0) return `Hidden until ${time}`;
   if (days === 1) return `Hidden until ${time} tomorrow`;
-  return `Hidden until ${WEEKDAYS[until.getDay()]} ${until.getDate()} ${MONTHS[until.getMonth()]}, ${time}`;
+  return `Hidden until ${cityDate(until)}, ${time}`;
 }
 
 /** "@mila, Flame": the second line of a person row. */

@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cityName, placeSponsored, splitFeed } from '../../components/finding/feed.ts';
+import { cityInstant } from '../cityTime.ts';
+
+/** A moment on the city's clock (month 0-based, like `new Date`), whatever zone this machine is in. */
+const cityAt = (y, m, d, h = 0, min = 0) => new Date(cityInstant(y, m + 1, d, h, min));
 
 const HOUR = 60 * 60_000;
 // Friday 13 November 2026, 23:41 on the phone's own clock.
-const now = new Date(2026, 10, 13, 23, 41).getTime();
+const now = cityAt(2026, 10, 13, 23, 41).getTime();
 
 function party(id, startOffsetHours, extra = {}) {
   const start = now + startOffsetHours * HOUR;

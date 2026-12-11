@@ -9,6 +9,7 @@ import { LineupEditor } from '@/components/admin/lineup-editor';
 import { ModalFormHeader } from '@/components/admin/modal-form-header';
 import { PartyFormFields } from '@/components/admin/party-form';
 import { checkDraft, draftFromParty, toActs, toPartyInput, type ActDraft } from '@/components/admin/party-input';
+import { useConfirmDiscard } from '@/components/admin/use-confirm-discard';
 import { usePartyForm } from '@/components/admin/use-party-form';
 import { Empty, Failed, Loading } from '@/components/afterglow/state';
 import { Display } from '@/components/afterglow/text';
@@ -61,8 +62,10 @@ function EditDraft({ party }: { party: HostParty }) {
   const form = usePartyForm(party, resolveMediaUrl(party.imageUrl) ?? null);
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  useConfirmDiscard(form.dirty && !saving);
 
   const save = async () => {
+    if (saving) return;
     setSubmitError(null);
     if (!form.validate()) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
@@ -90,7 +93,8 @@ function EditDraft({ party }: { party: HostParty }) {
 
     await client.invalidateQueries({ queryKey: keys.hostParties });
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    router.replace({ pathname: '/admin/manage', params: { updatedPartyId: party.id } });
+    // Back to the tabs underneath this modal; `replace` would stack a second copy of them.
+    router.dismissTo({ pathname: '/admin/manage', params: { updatedPartyId: party.id } });
     if (coverProblem) Alert.alert('Changes saved', coverProblem);
   };
 
@@ -115,25 +119,33 @@ function EditLineup({ party }: { party: HostParty }) {
   const newKey = () => `act-${++counter.current}`;
   const [draft, setDraft] = useState(() => draftFromParty(party, newKey, new Date()));
   const [error, setError] = useState<string | undefined>(undefined);
+  const [changed, setChanged] = useState(false);
+  // Stays true after a good save, so closing then does not ask about discarding.
+  const [saving, setSaving] = useState(false);
   const setActs = useSetActs();
+  useConfirmDiscard(changed && !saving);
 
   const onChange = (acts: ActDraft[]) => {
     setDraft((prev) => ({ ...prev, acts }));
+    setChanged(true);
     setError(undefined);
   };
 
   const save = async () => {
+    if (saving) return;
     const found = checkDraft(draft).acts;
     if (found) {
       setError(found);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       return;
     }
+    setSaving(true);
     try {
       await setActs.mutateAsync({ partyId: party.id, acts: toActs(draft) });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      router.replace({ pathname: '/admin/manage', params: { updatedPartyId: party.id } });
+      router.dismissTo({ pathname: '/admin/manage', params: { updatedPartyId: party.id } });
     } catch (e) {
+      setSaving(false);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       setError(errorText(e));
     }
@@ -141,7 +153,7 @@ function EditLineup({ party }: { party: HostParty }) {
 
   return (
     <View style={styles.root}>
-      <ModalFormHeader title="Line-up" postLabel="Save" onCancel={() => router.back()} onPost={save} submitting={setActs.isPending} />
+      <ModalFormHeader title="Line-up" postLabel="Save" onCancel={() => router.back()} onPost={save} submitting={saving} />
       <AdminScreen>
         <View style={styles.heading}>
           <Display size="md" numberOfLines={2}>

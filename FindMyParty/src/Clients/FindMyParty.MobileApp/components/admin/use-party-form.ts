@@ -25,7 +25,8 @@ const CLEARS: Partial<Record<keyof PartyDraft, keyof DraftErrors>> = {
 export function usePartyForm(party: HostParty | null, existingImageUrl: string | null = null) {
   const counter = useRef(0);
   const newKey = useCallback(() => `act-${++counter.current}`, []);
-  const [draft, setDraft] = useState<PartyDraft>(() => draftFromParty(party, newKey, new Date()));
+  const [initialDraft] = useState<PartyDraft>(() => draftFromParty(party, newKey, new Date()));
+  const [draft, setDraft] = useState<PartyDraft>(initialDraft);
   const [errors, setErrors] = useState<DraftErrors>({});
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [imageNotice, setImageNotice] = useState<string | null>(null);
@@ -54,7 +55,7 @@ export function usePartyForm(party: HostParty | null, existingImageUrl: string |
       mediaTypes: ['images'],
       allowsEditing: true,
       aspect: [16, 9],
-      quality: 0.85,
+      quality: 0.7,
     });
     if (result.canceled || !result.assets[0]) return;
     const asset = result.assets[0];
@@ -66,8 +67,12 @@ export function usePartyForm(party: HostParty | null, existingImageUrl: string |
     setImageUri(asset.uri);
   };
 
+  /** Something was changed since the form opened: closing it should ask first. */
+  const dirty = imageUri !== null || (draft !== initialDraft && JSON.stringify(draft) !== JSON.stringify(initialDraft));
+
   return {
     draft,
+    dirty,
     set,
     errors,
     validate,

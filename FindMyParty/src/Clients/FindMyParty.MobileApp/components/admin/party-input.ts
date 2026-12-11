@@ -1,6 +1,7 @@
 // The host's party form as plain data, and how it becomes the server's `PartyInput`.
 // Pure (no React Native), tested in services/__tests__/acts.test.mjs.
 import type { HostParty, PartyAct, PartyInput } from '@/types/api';
+import { cityInstant, cityNightParts, cityParts, NIGHT_ENDS_AT_HOUR } from '../../services/cityTime.ts';
 
 /** A party has at most eight acts. */
 export const MAX_ACTS = 8;
@@ -32,7 +33,10 @@ export interface PartyDraft {
   title: string;
   description: string;
   genre: string | null;
-  /** The calendar day the party starts on, in the phone's time. Only its date is used. */
+  /**
+   * The night the party is on, read from the phone's calendar (only its date is used). Times are the city's
+   * clock: a start before 06:00 is the morning after, so "Fri" with 00:30 starts early on Saturday.
+   */
   day: Date;
   start: ClockTime;
   /** At or before `start` means the next morning. */
@@ -52,21 +56,27 @@ function minutesOf(t: ClockTime): number {
   return t.hours * 60 + t.minutes;
 }
 
-/** That clock time on `day`, `plusDays` later. */
+/** That time on the city's clock on `day`, `plusDays` later. */
 function on(day: Date, t: ClockTime, plusDays = 0): Date {
-  return new Date(day.getFullYear(), day.getMonth(), day.getDate() + plusDays, t.hours, t.minutes, 0, 0);
+  return new Date(cityInstant(day.getFullYear(), day.getMonth() + 1, day.getDate() + plusDays, t.hours, t.minutes));
+}
+
+/** A start before six in the morning belongs to the night before: it is on the next calendar day. */
+function startOffset(start: ClockTime): number {
+  return start.hours < NIGHT_ENDS_AT_HOUR ? 1 : 0;
 }
 
 /** When the party starts and ends. An end at or before the start on the clock is the next day. */
 export function partyHours(draft: Pick<PartyDraft, 'day' | 'start' | 'end'>): { startsAt: Date; endsAt: Date } {
-  const startsAt = on(draft.day, draft.start);
-  const endsAt = on(draft.day, draft.end, minutesOf(draft.end) <= minutesOf(draft.start) ? 1 : 0);
+  const first = startOffset(draft.start);
+  const startsAt = on(draft.day, draft.start, first);
+  const endsAt = on(draft.day, draft.end, first + (minutesOf(draft.end) <= minutesOf(draft.start) ? 1 : 0));
   return { startsAt, endsAt };
 }
 
 /** When an act plays. A set time earlier on the clock than the party's start is after midnight. */
 export function actStartsAt(draft: Pick<PartyDraft, 'day' | 'start'>, time: ClockTime): Date {
-  return on(draft.day, time, minutesOf(time) < minutesOf(draft.start) ? 1 : 0);
+  return on(draft.day, time, startOffset(draft.start) + (minutesOf(time) < minutesOf(draft.start) ? 1 : 0));
 }
 
 /** The line-up as the server takes it: named rows only, names trimmed, in time order. */
@@ -136,8 +146,33 @@ export function toPartyInput(draft: PartyDraft, place: { latitude: number; longi
 }
 
 function clockOf(iso: string): ClockTime {
-  const d = new Date(iso);
-  return { hours: d.getHours(), minutes: d.getMinutes() };
+  const p = cityParts(iso);
+  return { hours: p?.hour ?? 0, minutes: p?.minute ?? 0 };
+}
+
+/** The night `at` belongs to in the city (before 06:00 is the night before), as a day on the phone's calendar. */
+export function nightDay(at: Date | string | number): Date {
+  const night = cityNightParts(at) ?? cityNightParts(Date.now());
+  return night ? new Date(night.year, night.month - 1, night.day) : new Date();
+}
+
+const DEFAULT_START: ClockTime = { hours: 22, minutes: 0 };
+const DEFAULT_END: ClockTime = { hours: 3, minutes: 0 };
+
+/**
+ * Where a new party starts: tonight at 22:00. Once 22:00 has passed, the next full hour of the same night; in
+ * the last hour before six, the next night at 22:00.
+ */
+function newPartyTimes(now: Date): Pick<PartyDraft, 'day' | 'start' | 'end'> {
+  const day = nightDay(now);
+  const usual = { day, start: DEFAULT_START, end: DEFAULT_END };
+  if (partyHours(usual).startsAt.getTime() > now.getTime()) return usual;
+  const hour = ((cityParts(now)?.hour ?? 0) + 1) % 24;
+  if (hour >= NIGHT_ENDS_AT_HOUR && hour < DEFAULT_START.hours) {
+    return { ...usual, day: new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1) };
+  }
+  const late = hour >= DEFAULT_START.hours || hour < 1;
+  return { day, start: { hours: hour, minutes: 0 }, end: late ? DEFAULT_END : { hours: NIGHT_ENDS_AT_HOUR, minutes: 0 } };
 }
 
 /** "23:00". */
@@ -145,16 +180,14 @@ export function clockText(t: ClockTime): string {
   return `${String(t.hours).padStart(2, '0')}:${String(t.minutes).padStart(2, '0')}`;
 }
 
-/** The form for an existing party, or a new one (tonight, 22:00 to 03:00) when `party` is null. */
+/** The form for an existing party, or a new one (tonight, 22:00 to 03:00; see `newPartyTimes`) when `party` is null. */
 export function draftFromParty(party: HostParty | null, newKey: () => string, now: Date): PartyDraft {
   if (!party) {
     return {
       title: '',
       description: '',
       genre: null,
-      day: new Date(now.getFullYear(), now.getMonth(), now.getDate()),
-      start: { hours: 22, minutes: 0 },
-      end: { hours: 3, minutes: 0 },
+      ...newPartyTimes(now),
       price: '',
       capacity: '',
       ageLimit: null,
@@ -163,13 +196,12 @@ export function draftFromParty(party: HostParty | null, newKey: () => string, no
     };
   }
 
-  const startsAt = new Date(party.startsAt);
   const acts = [...(party.acts ?? [])].sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
   return {
     title: party.title,
     description: party.description ?? '',
     genre: party.genre,
-    day: new Date(startsAt.getFullYear(), startsAt.getMonth(), startsAt.getDate()),
+    day: nightDay(party.startsAt),
     start: clockOf(party.startsAt),
     end: clockOf(party.endsAt),
     price: String(party.price),

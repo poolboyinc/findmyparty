@@ -1,17 +1,18 @@
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeIn } from 'react-native-reanimated';
-import { CityBackdrop } from '@/components/city/backdrop';
 import { Scrim, type ScrimStop } from '@/components/first-run/scrim';
 import { PressableScale, springs, useReducedMotion } from '@/components/afterglow/motion';
 import { Display } from '@/components/afterglow/text';
 import { colors, layout, radii, spacing, typography } from '@/theme';
 
 // The same stage as the welcome and "Turn the lights on." (S-01, S-03): the night city at the top,
-// fading into the background where the form sits.
+// fading into the background where the form sits. Here it is a still picture (the map's own lit-window
+// facade), not a live map: typing a password should not run Mapbox, its tiles and venue requests.
+const FACADE = require('@/assets/images/city-facade.png');
 const SCRIM: readonly ScrimStop[] = [
   [0, 0.35],
   [0.18, 0.05],
@@ -43,11 +44,11 @@ export function AuthStage({ kicker, title, subtitle, busy = false, children, foo
 
   return (
     <View style={styles.root}>
-      <CityBackdrop style={StyleSheet.absoluteFill} />
+      <Image source={FACADE} resizeMode="repeat" style={styles.city} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
       <Scrim stops={SCRIM} />
 
       <PressableScale
-        onPress={() => router.back()}
+        onPress={() => (router.canGoBack() ? router.back() : router.replace('/onboarding'))}
         disabled={busy}
         hitSlop={layout.hitSlop}
         accessibilityRole="button"
@@ -90,6 +91,14 @@ const styles = StyleSheet.create({
   },
   fill: {
     flex: 1,
+  },
+  city: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: '60%',
+    opacity: 0.55,
   },
   back: {
     position: 'absolute',

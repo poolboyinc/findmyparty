@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Alert, RefreshControl, Share, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Keyboard, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { AdminScreen } from '@/components/admin/admin-screen';
@@ -46,6 +46,14 @@ function DoorStaffList() {
   const [formError, setFormError] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<Revealed | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const scrollRef = useRef<ScrollView>(null);
+
+  // The password card sits at the top and the form that made it at the bottom: bring the card into view.
+  useEffect(() => {
+    if (!revealed) return;
+    Keyboard.dismiss();
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  }, [revealed]);
 
   const refresh = async () => {
     setRefreshing(true);
@@ -143,6 +151,7 @@ function DoorStaffList() {
   return (
     <AdminScreen
       title="Door staff"
+      scrollRef={scrollRef}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.labelSecondary} />}
     >
       <Text style={styles.intro}>

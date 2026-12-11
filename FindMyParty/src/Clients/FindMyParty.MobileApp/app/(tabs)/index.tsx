@@ -84,6 +84,7 @@ import { routes } from '@/constants/routes';
 import { useCity } from '@/hooks/city/useCity';
 import { useCities, useProfile } from '@/hooks/queries';
 import { errorText } from '@/services/errorText';
+import { withAccount } from '@/services/signInPrompt';
 import { colors, spacing } from '@/theme';
 import type { PartyDetail } from '@/types/api';
 
@@ -147,7 +148,10 @@ function City() {
   }, [route]);
 
   const showPass = useCallback(() => router.navigate(routes.pass), []);
-  const getPass = useCallback((_party: PartyDetail) => checkout.current?.present(), []);
+  const getPass = useCallback(
+    (_party: PartyDetail) => void withAccount(() => checkout.current?.present(), 'You need an account to take a pass.'),
+    [],
+  );
 
   /** Search: a venue is selected on the map; a party opens its venue here, or its own page. */
   const { venues, select } = city;

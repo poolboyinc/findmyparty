@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkoutLines, discountText, entryLabel, estimateHeldUntil } from '../../components/finding/checkout.ts';
+import { checkoutLines, discountText, entryLabel, estimateHeldUntil, notBookableReason } from '../../components/finding/checkout.ts';
 
 const MIN = 60_000;
 
@@ -62,4 +62,12 @@ test('the hold runs from the start (or now, once started) for the party hold min
   assert.equal(estimateHeldUntil(party, end - 10 * MIN), end);
   assert.equal(estimateHeldUntil({ ...party, holdMinutes: 0 }, start - MIN), start + 90 * MIN);
   assert.equal(estimateHeldUntil({ ...party, startsAt: 'x' }, start), null);
+});
+
+test('the sheet says why a party cannot be booked', () => {
+  assert.equal(notBookableReason(4, false), null);
+  assert.equal(notBookableReason(0, false), 'Sold out');
+  // Over wins: a party that has ended is not "sold out".
+  assert.equal(notBookableReason(0, true), 'This party is over');
+  assert.equal(notBookableReason(4, true), 'This party is over');
 });

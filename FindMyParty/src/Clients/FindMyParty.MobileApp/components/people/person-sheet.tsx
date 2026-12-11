@@ -32,7 +32,8 @@ export type PersonSheetRef = {
 type Step = 'menu' | 'report' | 'reported';
 
 /**
- * A person's menu, opened from their row on Friends: Remove, Report (four reasons and a note), Block.
+ * A person's menu, opened from their row on Friends (friends and requests) and in Add friends' results:
+ * Remove (friends only), Report (four reasons and a note), Block.
  * Remove and Block ask first; a report can be followed by a block.
  */
 export const PersonSheet = forwardRef<PersonSheetRef>(function PersonSheet(_props, ref) {

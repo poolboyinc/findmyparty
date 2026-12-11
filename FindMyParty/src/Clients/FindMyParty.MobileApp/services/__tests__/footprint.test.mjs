@@ -1,7 +1,7 @@
 // The building a venue is in, picked from the map's building features (components/city/footprint.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { footprintFromServer, pickFootprint, inflate, venueOfBuilding } from '../../components/city/footprint.ts';
+import { footprintFromServer, inVisibleBounds, pickFootprint, inflate, venueOfBuilding } from '../../components/city/footprint.ts';
 
 // A square building ~20 m across around [19.26, 42.44], and another ~60 m east.
 const square = (lng, lat, d = 0.0001) => [[lng - d, lat - d], [lng + d, lat - d], [lng + d, lat + d], [lng - d, lat + d], [lng - d, lat - d]];
@@ -90,4 +90,15 @@ test('an outline held by the server becomes the venue\'s building; a broken one 
   assert.equal(footprintFromServer(null), null);
   assert.equal(footprintFromServer({ ring: [[19.26, 42.44]], heightM: 10 }), null);
   assert.equal(footprintFromServer({ ring: 'nonsense' }), null);
+});
+
+test('only venues inside the visible bounds are looked for', () => {
+  const bounds = [[19.27, 42.45], [19.24, 42.43]]; // north-east, south-west
+  assert.equal(inVisibleBounds([19.26, 42.44], bounds), true);
+  assert.equal(inVisibleBounds([19.30, 42.44], bounds), false);
+  assert.equal(inVisibleBounds([19.26, 42.50], bounds), false);
+  // Corners in either order.
+  assert.equal(inVisibleBounds([19.26, 42.44], [bounds[1], bounds[0]]), true);
+  // Bounds not known: the map is asked anyway.
+  assert.equal(inVisibleBounds([0, 0], null), true);
 });

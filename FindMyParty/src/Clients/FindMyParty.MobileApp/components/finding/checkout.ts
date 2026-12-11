@@ -73,3 +73,10 @@ export function checkoutLines(
     free: !(fallback.price > 0),
   };
 }
+
+/** Why the party cannot be booked, in a word or two, shown in place of Confirm. Null when it can. */
+export function notBookableReason(spots: number, over: boolean): string | null {
+  if (over) return 'This party is over';
+  if (spots < 1) return 'Sold out';
+  return null;
+}

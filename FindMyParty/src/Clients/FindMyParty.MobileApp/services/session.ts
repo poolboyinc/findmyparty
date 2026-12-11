@@ -115,15 +115,24 @@ export function createSession(deps: SessionDeps) {
     }
   }
 
-  /** A token that is safe to send right now, or null if there is none. */
+  /**
+   * The token to send, or null when there is no session (none stored, or the server ended it).
+   * When the refresh cannot reach the server the stored token is returned even if it has run out: with no
+   * signal the request then fails as `offline` (not `signed_out`), so saved passes and the door's saved list
+   * keep working; with signal back, the server's 401 starts a refresh that decides.
+   */
   async function getAccessToken(): Promise<string | null> {
     const token = await deps.store.get('access');
     if (!token) return null;
     if (!expiresWithin(token, now(), EXPIRY_MARGIN_MS)) return token;
     const result = await refresh();
     if (result === 'ok') return deps.store.get('access');
-    // The early refresh failed but the server has not said no: use the token while it lasts.
-    return result === 'unreachable' && !expiresWithin(token, now(), 0) ? token : null;
+    return result === 'unreachable' ? token : null;
+  }
+
+  /** The stored access token as it is, fresh or not, with no request. For reading who is signed in. */
+  function peekAccessToken(): Promise<string | null> {
+    return deps.store.get('access');
   }
 
   /** Ends this device's session on the server (best effort) and forgets the tokens. */
@@ -146,6 +155,7 @@ export function createSession(deps: SessionDeps) {
 
   return {
     getAccessToken,
+    peekAccessToken,
     refresh,
     signOut,
     /** False only when there is no session or the server has ended it. Being offline is not signed out. */

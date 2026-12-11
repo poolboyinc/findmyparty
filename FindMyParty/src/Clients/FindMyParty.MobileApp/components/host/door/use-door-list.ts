@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useDoorContext, useDoorManifest, useMe } from '@/hooks/queries';
-import { doorManifestKey } from '@/services/doorQueue';
+import { doorManifestKey, otherManifestKeys } from '@/services/doorQueue';
 import type { DoorContext, DoorManifest } from '@/types/api';
 
 /** The last door context of this phone, so a scanner opened with no signal still knows its party. */
@@ -79,7 +79,15 @@ export function useDoorList() {
   useEffect(() => {
     if (!manifest.data) return;
     const list: SavedList = { manifest: manifest.data, receivedAt };
-    AsyncStorage.setItem(doorManifestKey(manifest.data.partyId), JSON.stringify(list)).catch(() => {});
+    const partyId = manifest.data.partyId;
+    AsyncStorage.setItem(doorManifestKey(partyId), JSON.stringify(list)).catch(() => {});
+    // Only tonight's list is needed: earlier parties' lists (guest names) do not stay on the phone.
+    AsyncStorage.getAllKeys()
+      .then((keys) => {
+        const old = otherManifestKeys(keys, partyId);
+        return old.length > 0 ? AsyncStorage.multiRemove(old) : undefined;
+      })
+      .catch(() => {});
   }, [manifest.data, receivedAt]);
 
   let list: SavedList | null = null;

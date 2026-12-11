@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { router } from 'expo-router';
 import { NightId } from '@/components/account/night-id';
+import { SignInWall } from '@/components/account/sign-in-wall';
 import { YourSound } from '@/components/account/your-sound';
 import { PressableScale } from '@/components/afterglow/motion';
 import { Failed, Loading } from '@/components/afterglow/state';
@@ -14,6 +15,7 @@ import { PrimaryButton } from '@/components/ui/primary-button';
 import { SettingRow } from '@/components/ui/setting-row';
 import { routes } from '@/constants/routes';
 import { useGlow, useProfile } from '@/hooks/queries';
+import { useSignedIn } from '@/hooks/useSignedIn';
 import { ApiError } from '@/services/api';
 import { colors, layout, radii, spacing, typography } from '@/theme';
 import type { Me } from '@/types/api';
@@ -21,11 +23,19 @@ import type { Me } from '@/types/api';
 /** Roles that may switch to the host side (a door login lands on the scanner there). */
 const HOST_SIDE = ['Host', 'Admin', 'Door'];
 
+/** Signed out, this screen says what it holds and offers sign in; nothing here asks the server for the account. */
+export default function ProfileScreen() {
+  const signedIn = useSignedIn();
+  if (signedIn === null) return <View style={signedOutStyles.holding} />;
+  if (!signedIn) return <SignInWall kind="me" />;
+  return <ProfileScreenSigned />;
+}
+
 /**
  * Me (S-18): a night ID, your sound, badges, and exactly three account rows. Everything else
  * (log out, delete account, help, notifications, city, edit profile) is behind the settings square.
  */
-export default function ProfileScreen() {
+function ProfileScreenSigned() {
   const insets = useSafeAreaInsets();
   const profile = useProfile();
   const glow = useGlow();
@@ -211,5 +221,12 @@ const styles = StyleSheet.create({
   signedOutText: {
     ...typography.body,
     color: colors.labelSecondary,
+  },
+});
+
+const signedOutStyles = StyleSheet.create({
+  holding: {
+    flex: 1,
+    backgroundColor: colors.bg,
   },
 });

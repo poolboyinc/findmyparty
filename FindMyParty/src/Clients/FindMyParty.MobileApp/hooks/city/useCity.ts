@@ -29,6 +29,7 @@ import {
   useVenues,
 } from '@/hooks/queries';
 import { useHomeCity } from '@/hooks/useHomeCity';
+import { withAccount } from '@/services/signInPrompt';
 import { layout, spacing } from '@/theme';
 import type { Booking, MapSign, VenueSummary } from '@/types/api';
 import { useCityCamera } from './useCityCamera';
@@ -300,7 +301,13 @@ export function useCity() {
     (next: CityMode) => {
       if (next === mode) return;
       Haptics.selectionAsync();
-      setModeState(next);
+      // Live is for everyone; My city and Friends are the account's own.
+      if (next === 'live') setModeState(next);
+      else
+        void withAccount(
+          () => setModeState(next),
+          next === 'friends' ? 'You need an account to see where your friends are.' : 'You need an account to light up your city.',
+        );
     },
     [mode],
   );

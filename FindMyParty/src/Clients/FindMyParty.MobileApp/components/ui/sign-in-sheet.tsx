@@ -17,8 +17,17 @@ export type SignInSheetRef = {
   dismiss: () => void;
 };
 
-/** Asks a signed-out guest to sign in before something that needs an account. Opened through its ref. */
-export const SignInSheet = forwardRef<SignInSheetRef>(function SignInSheet(_, ref) {
+type Props = {
+  /** One short sentence about what needs the account. */
+  reason: string;
+};
+
+/**
+ * Asks a signed-out guest to sign in before something that needs an account. Opened through its ref;
+ * the app's one copy lives in `SignInPromptHost` (any screen calls `askToSignIn()`).
+ * "Sign in" opens the welcome, with Apple, Google and email.
+ */
+export const SignInSheet = forwardRef<SignInSheetRef, Props>(function SignInSheet({ reason }, ref) {
   const insets = useSafeAreaInsets();
   const sheetRef = useRef<BottomSheetModal>(null);
 
@@ -40,13 +49,16 @@ export const SignInSheet = forwardRef<SignInSheetRef>(function SignInSheet(_, re
 
   const signIn = () => {
     sheetRef.current?.dismiss();
-    router.push('/login');
+    router.push('/onboarding');
   };
 
   return (
     <BottomSheetModal
       ref={sheetRef}
       enableDynamicSizing
+      enablePanDownToClose
+      // Over whatever sheet asked (the venue sheet, a sign's card), not instead of it.
+      stackBehavior="push"
       backdropComponent={renderBackdrop}
       handleIndicatorStyle={styles.handle}
       backgroundStyle={styles.background}
@@ -55,8 +67,8 @@ export const SignInSheet = forwardRef<SignInSheetRef>(function SignInSheet(_, re
         <Display size="sm" accessibilityRole="header">
           Sign in first
         </Display>
-        <Text style={styles.body}>You need an account to keep parties and take passes.</Text>
-        <PrimaryButton label="Sign in" onPress={signIn} accessibilityHint="Opens the sign in screen" />
+        <Text style={styles.body}>{reason}</Text>
+        <PrimaryButton label="Sign in" onPress={signIn} accessibilityHint="Opens sign in" />
       </BottomSheetView>
     </BottomSheetModal>
   );

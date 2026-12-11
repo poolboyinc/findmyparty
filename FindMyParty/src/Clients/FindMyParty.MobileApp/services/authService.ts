@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { ApiConstants } from '../constants/api';
+import { resetSignDraft } from '../components/signs/sign-draft';
+import { DOOR_QUEUE_KEY, doorKeys, storedPendingCount } from './doorQueue';
 import { createSession, decodeJwtPayload, type TokenStore } from './session';
 import type {
   ExternalAuthRequest,
@@ -14,9 +16,10 @@ const TOKEN_KEY = 'auth_token';
 const REFRESH_TOKEN_KEY = 'auth_refresh_token';
 const FETCH_TIMEOUT_MS = 8000;
 
-export async function fetchWithTimeout(url: string, options: RequestInit): Promise<Response> {
+/** `fetch` that gives up after `timeoutMs` (8 s by default; uploads pass a longer one, see `RequestOptions.timeoutMs`). */
+export async function fetchWithTimeout(url: string, options: RequestInit, timeoutMs: number = FETCH_TIMEOUT_MS): Promise<Response> {
   const controller = new AbortController();
-  const id = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const id = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, { ...options, signal: controller.signal });
   } finally {
@@ -111,6 +114,25 @@ async function forgetSavedPasses(): Promise<void> {
   }
 }
 
+/** Removes everything the door kept (`@findmyparty/door/*`: the offline queue, saved lists, the door). */
+async function forgetDoorData(): Promise<void> {
+  try {
+    const keys = doorKeys(await AsyncStorage.getAllKeys());
+    if (keys.length > 0) await AsyncStorage.multiRemove(keys);
+  } catch {
+    // Storage trouble must not block signing out.
+  }
+}
+
+/** Door scans made with no signal and not sent yet. Signing out deletes them, so ask first when this is > 0. */
+export async function doorScansWaiting(): Promise<number> {
+  try {
+    return storedPendingCount(await AsyncStorage.getItem(DOOR_QUEUE_KEY));
+  } catch {
+    return 0;
+  }
+}
+
 export const authService = {
   async login(email: string, password: string): Promise<boolean> {
     const response = await fetchWithTimeout(`${ApiConstants.GatewayBaseUrl}/api/auth/login`, {
@@ -154,6 +176,8 @@ export const authService = {
     await forgetPushDevice();
     await session.signOut();
     await forgetSavedPasses();
+    await forgetDoorData();
+    resetSignDraft();
   },
 
   async deleteAccount(): Promise<boolean> {
@@ -168,6 +192,8 @@ export const authService = {
         // The server removed the account's devices with it; only the phone's copy of the token is left.
         await AsyncStorage.removeItem(PUSH_TOKEN_KEY).catch(() => {});
         await forgetSavedPasses();
+        await forgetDoorData();
+        resetSignDraft();
       }
       return response.ok;
     } catch {

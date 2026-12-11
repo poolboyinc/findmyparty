@@ -9,13 +9,15 @@ import {
   partyHours,
   toActs,
   toPartyInput,
+  nightDay,
 } from '../../components/admin/party-input.ts';
+import { cityInstant } from '../cityTime.ts';
 
 const PLACE = { latitude: 42.44, longitude: 19.26 };
 let n = 0;
 const newKey = () => `row-${++n}`;
 
-/** Fri 13 Nov 2026, 22:00 to 04:00 on this machine's clock. */
+/** The night of Fri 13 Nov 2026, 22:00 to 04:00 on the city's clock. */
 function draft(overrides = {}) {
   return {
     title: 'Neon Friday',
@@ -34,7 +36,8 @@ function draft(overrides = {}) {
 }
 
 const act = (name, hours, minutes = 0, role = null) => ({ key: newKey(), name, role, time: { hours, minutes } });
-const local = (y, m, d, h, min = 0) => new Date(y, m, d, h, min).toISOString();
+/** An ISO instant for the city's wall clock (month 0-based, like `new Date`), whatever zone this machine is in. */
+const local = (y, m, d, h, min = 0) => new Date(cityInstant(y, m + 1, d, h, min)).toISOString();
 
 test('a party with three acts becomes PartyInput with the acts in time order and real instants', () => {
   const input = toPartyInput(
@@ -150,11 +153,50 @@ test('a saved party comes back into the form as it was sent', () => {
 });
 
 test('a new party starts tonight from 22:00 to 03:00, held 90 minutes, no acts', () => {
-  const fresh = draftFromParty(null, newKey, new Date(2026, 10, 11, 15, 12));
+  const fresh = draftFromParty(null, newKey, new Date(local(2026, 10, 11, 15, 12)));
   assert.equal(fresh.day.getDate(), 11);
   assert.deepEqual(fresh.start, { hours: 22, minutes: 0 });
   assert.deepEqual(fresh.end, { hours: 3, minutes: 0 });
   assert.equal(fresh.holdMinutes, '90');
   assert.equal(fresh.ageLimit, null);
   assert.deepEqual(fresh.acts, []);
+});
+
+test('a start before six in the morning is the morning after the night that was picked', () => {
+  const hours = partyHours(draft({ start: { hours: 0, minutes: 30 }, end: { hours: 5, minutes: 0 } }));
+  assert.equal(hours.startsAt.toISOString(), local(2026, 10, 14, 0, 30));
+  assert.equal(hours.endsAt.toISOString(), local(2026, 10, 14, 5));
+  const d = draft({ start: { hours: 1, minutes: 0 }, end: { hours: 5, minutes: 0 } });
+  assert.equal(actStartsAt(d, { hours: 2, minutes: 0 }).toISOString(), local(2026, 10, 14, 2));
+  assert.deepEqual(checkDraft({ ...d, acts: [act('After', 4, 30)] }), {});
+});
+
+test('a party that starts after midnight comes back on its night', () => {
+  const sent = toPartyInput(draft({ start: { hours: 0, minutes: 30 }, end: { hours: 5, minutes: 0 } }), PLACE);
+  const back = draftFromParty({ id: 'p2', status: 'Draft', ...sent }, newKey, new Date(local(2026, 10, 1, 12)));
+  assert.equal(back.day.getDate(), 13);
+  assert.deepEqual(back.start, { hours: 0, minutes: 30 });
+  assert.deepEqual(toPartyInput(back, PLACE), sent);
+});
+
+test('after midnight the night is still the one before', () => {
+  assert.equal(nightDay(local(2026, 10, 14, 1, 30)).getDate(), 13);
+  assert.equal(nightDay(local(2026, 10, 14, 6, 0)).getDate(), 14);
+});
+
+test('a new party made after 22:00 or after midnight starts at the next full hour of the same night', () => {
+  const late = draftFromParty(null, newKey, new Date(local(2026, 10, 13, 22, 40)));
+  assert.equal(late.day.getDate(), 13);
+  assert.deepEqual(late.start, { hours: 23, minutes: 0 });
+  assert.deepEqual(late.end, { hours: 3, minutes: 0 });
+
+  const small = draftFromParty(null, newKey, new Date(local(2026, 10, 14, 1, 10)));
+  assert.equal(small.day.getDate(), 13);
+  assert.deepEqual(small.start, { hours: 2, minutes: 0 });
+  assert.deepEqual(small.end, { hours: 6, minutes: 0 });
+  assert.equal(partyHours(small).startsAt.toISOString(), local(2026, 10, 14, 2));
+
+  const dawn = draftFromParty(null, newKey, new Date(local(2026, 10, 14, 5, 30)));
+  assert.equal(dawn.day.getDate(), 14);
+  assert.deepEqual(dawn.start, { hours: 22, minutes: 0 });
 });

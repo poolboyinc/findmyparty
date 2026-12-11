@@ -27,6 +27,10 @@ export interface ExternalAuthRequest {
   provider: string;
   idToken: string;
   name?: string;
+  /** Apple only: the one-time code from the sign-in, so the server can revoke the Apple link when the account is deleted. */
+  authorizationCode?: string;
+  /** Apple only: the raw nonce whose SHA-256 was put in the identity token. */
+  nonce?: string;
 }
 
 export interface HostProfile {

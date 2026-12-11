@@ -4,6 +4,7 @@ import Animated, { LinearTransition } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SignInWall } from '@/components/account/sign-in-wall';
 import { Failed, Loading } from '@/components/afterglow/state';
 import { Display } from '@/components/afterglow/text';
 import { BackControl } from '@/components/finding/hero';
@@ -16,6 +17,7 @@ import { PrimaryButton } from '@/components/ui/primary-button';
 import { SettingRow } from '@/components/ui/setting-row';
 import { routes } from '@/constants/routes';
 import { useAcceptFriend, useFriends, useRemoveFriend } from '@/hooks/queries';
+import { useSignedIn } from '@/hooks/useSignedIn';
 import { ApiError } from '@/services/api';
 import { errorText } from '@/services/errorText';
 import { colors, layout, radii, spacing, typography } from '@/theme';
@@ -24,8 +26,16 @@ import type { FriendsList } from '@/types/api';
 /** Rows that come and go (an accepted request, a removed friend) glide instead of jumping. */
 const glide = LinearTransition.springify();
 
-/** Friends (S-09): your switches, requests both ways, your friends, and ways to add more. */
+/** Signed out, this screen says what it holds and offers sign in; nothing here asks the server for the account. */
 export default function FriendsScreen() {
+  const signedIn = useSignedIn();
+  if (signedIn === null) return <View style={signedOutStyles.holding} />;
+  if (!signedIn) return <SignInWall kind="friends" back />;
+  return <FriendsScreenSigned />;
+}
+
+/** Friends (S-09): your switches, requests both ways, your friends, and ways to add more. */
+function FriendsScreenSigned() {
   const insets = useSafeAreaInsets();
   const friends = useFriends();
   const [refreshing, setRefreshing] = useState(false);
@@ -121,7 +131,11 @@ function FriendsBoard({ list }: { list: FriendsList }) {
             {list.incoming.map((request, i) => (
               <Animated.View key={request.id} layout={glide}>
                 {i > 0 ? <View style={styles.line} /> : null}
-                <PersonRow person={request.user}>
+                <PersonRow
+                  person={request.user}
+                  onPress={() => sheet.current?.present({ ...request.user, isFriend: false })}
+                  accessibilityHint="Report or block"
+                >
                   <RowButton
                     label="Decline"
                     tone="quiet"
@@ -251,5 +265,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: layout.screenMargin,
     paddingTop: spacing.xl,
     gap: spacing.base,
+  },
+});
+
+const signedOutStyles = StyleSheet.create({
+  holding: {
+    flex: 1,
+    backgroundColor: colors.bg,
   },
 });

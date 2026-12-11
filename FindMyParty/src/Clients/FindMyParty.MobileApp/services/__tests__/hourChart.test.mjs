@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { hourBars, hourChartLabel } from '../../components/finding/hour-bars.ts';
+import { cityInstant } from '../cityTime.ts';
+
+/** A moment on the city's clock (month 0-based, like `new Date`), whatever zone this machine is in. */
+const cityAt = (y, m, d, h = 0, min = 0) => new Date(cityInstant(y, m + 1, d, h, min));
 
 // Hours built on the phone's own clock, so the labels do not depend on where the test runs.
-const at = (day, hour) => new Date(2026, 10, day, hour).toISOString();
+const at = (day, hour) => cityAt(2026, 10, day, hour).toISOString();
 const night = [
   { at: at(13, 21), level: 0.12, kind: 'past' },
   { at: at(13, 22), level: 0.26, kind: 'past' },

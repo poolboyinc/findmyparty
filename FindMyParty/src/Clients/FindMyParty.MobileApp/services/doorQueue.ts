@@ -12,9 +12,23 @@
 import { euros } from '../components/host/format.ts';
 import type { BatchScanItem, BatchScanResult, CheckInPreview, DoorManifest, ManifestPass, MoneyLine } from '@/types/api';
 
-export const DOOR_QUEUE_KEY = '@findmyparty/door/queue';
+/** Everything the door keeps on the phone starts with this; it is all removed at sign-out. */
+export const DOOR_KEY_PREFIX = '@findmyparty/door/';
+export const DOOR_QUEUE_KEY = `${DOOR_KEY_PREFIX}queue`;
+const DOOR_MANIFEST_PREFIX = `${DOOR_KEY_PREFIX}manifest/`;
 /** Where tonight's list for a party is saved, with the time it arrived. */
-export const doorManifestKey = (partyId: string) => `@findmyparty/door/manifest/${partyId}`;
+export const doorManifestKey = (partyId: string) => `${DOOR_MANIFEST_PREFIX}${partyId}`;
+
+/** Saved lists of other parties than `keepPartyId`, to remove when a new one is saved: one list is enough. */
+export function otherManifestKeys(keys: readonly string[], keepPartyId: string): string[] {
+  const keep = doorManifestKey(keepPartyId);
+  return keys.filter((key) => key.startsWith(DOOR_MANIFEST_PREFIX) && key !== keep);
+}
+
+/** The door's keys among all stored keys. */
+export function doorKeys(keys: readonly string[]): string[] {
+  return keys.filter((key) => key.startsWith(DOOR_KEY_PREFIX));
+}
 
 /** How often a non-empty queue is sent while the scanner is open. */
 export const FLUSH_EVERY_MS = 15_000;
@@ -53,13 +67,15 @@ export interface RefusedScan {
 }
 
 export interface DoorQueue {
+  /** The user id of the account that scanned. Null until known (and in queues stored before it was kept). */
+  owner: string | null;
   pending: QueuedScan[];
   settled: SettledAdmit[];
   refused: RefusedScan[];
 }
 
-export function emptyQueue(): DoorQueue {
-  return { pending: [], settled: [], refused: [] };
+export function emptyQueue(owner: string | null = null): DoorQueue {
+  return { owner, pending: [], settled: [], refused: [] };
 }
 
 /** The id as the list stores it: 32 lower-case hex, no dashes. */
@@ -106,18 +122,35 @@ function listOf<T>(v: unknown, read: (item: unknown) => T | null): T[] {
   return Array.isArray(v) ? v.map(read).filter((x): x is T => x !== null) : [];
 }
 
-/** The queue from what was stored. Nothing stored, or anything unreadable, is an empty queue. */
-export function readQueue(text: string | null | undefined): DoorQueue {
-  if (!text) return emptyQueue();
+/**
+ * The queue from what was stored. Nothing stored, or anything unreadable, is an empty queue.
+ * With `owner`, the queue is read for that account: another account's queue is not shown or sent with this
+ * one's session (it starts empty and the stored one is overwritten); a queue stored with no owner is taken on.
+ */
+export function readQueue(text: string | null | undefined, owner?: string | null): DoorQueue {
+  const fallback = emptyQueue(owner ?? null);
+  if (!text) return fallback;
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return emptyQueue();
+    return fallback;
   }
-  if (!parsed || typeof parsed !== 'object') return emptyQueue();
+  if (!parsed || typeof parsed !== 'object') return fallback;
   const o = parsed as Record<string, unknown>;
-  return { pending: listOf(o.pending, asPending), settled: listOf(o.settled, asSettled), refused: listOf(o.refused, asRefused) };
+  const storedOwner = isString(o.owner) ? o.owner : null;
+  if (owner && storedOwner && storedOwner !== owner) return fallback;
+  return {
+    owner: owner ?? storedOwner,
+    pending: listOf(o.pending, asPending),
+    settled: listOf(o.settled, asSettled),
+    refused: listOf(o.refused, asRefused),
+  };
+}
+
+/** Scans still waiting to be sent in what was stored, whoever made them. For the warning at sign-out. */
+export function storedPendingCount(text: string | null | undefined): number {
+  return readQueue(text).pending.length;
 }
 
 export function writeQueue(queue: DoorQueue): string {
@@ -174,7 +207,32 @@ export function applyResults(
     }
   }
 
-  return { queue: { pending, settled, refused: [...queue.refused, ...refused] }, refused };
+  return { queue: { ...queue, pending, settled, refused: [...queue.refused, ...refused] }, refused };
+}
+
+/**
+ * Whether a failed batch should be given up rather than tried again. No signal, a server fault or being told
+ * to slow down pass; anything else (refused, signed out, not this venue's party) will fail the same way
+ * every 15 seconds, so the batch is turned into refusals instead.
+ */
+export function batchFailureIsFinal(kind: string | undefined): boolean {
+  return kind !== undefined && kind !== 'offline' && kind !== 'server' && kind !== 'rate_limited';
+}
+
+/**
+ * The server refused the whole batch (`ids` are the `clientScanId`s that were sent): those scans leave the
+ * queue and show in the banner with `title`, and are not sent again. Scans made since stay queued.
+ */
+export function refuseBatch(queue: DoorQueue, ids: readonly string[], title: string): { queue: DoorQueue; refused: RefusedScan[] } {
+  const sent = new Set(ids);
+  const refused: RefusedScan[] = queue.pending
+    .filter((p) => sent.has(p.clientScanId))
+    .map((p) => ({ clientScanId: p.clientScanId, guestName: p.guestName, code: null, title }));
+  if (refused.length === 0) return { queue, refused };
+  return {
+    queue: { ...queue, pending: queue.pending.filter((p) => !sent.has(p.clientScanId)), refused: [...queue.refused, ...refused] },
+    refused,
+  };
 }
 
 /** A list of `partyId` arrived at `receivedAt`: forgets the settled entries it surely includes, and any a day old. */

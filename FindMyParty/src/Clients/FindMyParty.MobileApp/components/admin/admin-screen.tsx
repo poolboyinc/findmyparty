@@ -1,4 +1,4 @@
-import { ReactElement, ReactNode } from 'react';
+import { ReactElement, ReactNode, Ref } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -33,6 +33,8 @@ type Props = {
   contentContainerStyle?: StyleProp<ViewStyle>;
   /** Wrap content in a `KeyboardAvoidingView`. Defaults to true. */
   keyboardAvoiding?: boolean;
+  /** The scroll view (scroll mode only), e.g. to scroll to the top. */
+  scrollRef?: Ref<ScrollView>;
   children: ReactNode;
 };
 
@@ -60,6 +62,7 @@ export function AdminScreen({
   refreshControl,
   contentContainerStyle,
   keyboardAvoiding = true,
+  scrollRef,
   children,
 }: Props) {
   const insets = useSafeAreaInsets();
@@ -83,12 +86,15 @@ export function AdminScreen({
 
   const body = scroll ? (
     <ScrollView
+      ref={scrollRef}
       contentContainerStyle={[
         styles.scrollContent,
         { paddingTop: topPadding, paddingBottom: bottomClearance },
         contentContainerStyle,
       ]}
       keyboardShouldPersistTaps="handled"
+      // Drag the form down to put the keyboard away, as in Mail and Notes.
+      keyboardDismissMode="interactive"
       showsVerticalScrollIndicator={false}
       refreshControl={refreshControl}
     >

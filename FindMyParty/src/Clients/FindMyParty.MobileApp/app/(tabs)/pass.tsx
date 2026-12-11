@@ -3,6 +3,7 @@ import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SignInWall } from '@/components/account/sign-in-wall';
 import { Failed, Loading } from '@/components/afterglow/state';
 import { Display } from '@/components/afterglow/text';
 import { savedUpcoming, splitBookings } from '@/components/pass/format';
@@ -11,12 +12,21 @@ import { useNow } from '@/components/pass/useNow';
 import { useSavedPasses } from '@/components/pass/usePassData';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { useMyBookings } from '@/hooks/queries';
+import { useSignedIn } from '@/hooks/useSignedIn';
 import { ApiError } from '@/services/api';
 import { errorText } from '@/services/errorText';
 import { colors, layout, spacing, typography } from '@/theme';
 
-/** The Pass tab: the ticket for tonight (or the next night), and the nights before it. */
+/** Signed out, this screen says what it holds and offers sign in; nothing here asks the server for the account. */
 export default function PassTab() {
+  const signedIn = useSignedIn();
+  if (signedIn === null) return <View style={signedOutStyles.holding} />;
+  if (!signedIn) return <SignInWall kind="pass" />;
+  return <PassTabSigned />;
+}
+
+/** The Pass tab: the ticket for tonight (or the next night), and the nights before it. */
+function PassTabSigned() {
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
   const now = useNow();
@@ -125,5 +135,12 @@ const styles = StyleSheet.create({
     ...typography.headline,
     color: colors.label,
     textAlign: 'center',
+  },
+});
+
+const signedOutStyles = StyleSheet.create({
+  holding: {
+    flex: 1,
+    backgroundColor: colors.bg,
   },
 });

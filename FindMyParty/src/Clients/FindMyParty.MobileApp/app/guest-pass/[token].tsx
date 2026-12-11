@@ -10,6 +10,7 @@ import { Icon } from '@/components/ui/icon';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { routes } from '@/constants/routes';
 import { useClaimGuestPass, useGuestPassPreview } from '@/hooks/queries';
+import { ApiError } from '@/services/api';
 import { errorText } from '@/services/errorText';
 import { askForPush } from '@/services/push';
 import { colors, layout, radii, spacing, typography } from '@/theme';
@@ -23,7 +24,7 @@ export default function GuestPassScreen() {
 
   const close = () => {
     if (router.canGoBack()) router.back();
-    else router.replace(routes.pass);
+    else router.dismissTo(routes.pass);
   };
 
   const take = () => {
@@ -32,10 +33,13 @@ export default function GuestPassScreen() {
       onSuccess: () => {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
         void askForPush();
-        router.replace(routes.pass);
+        // Back to the tabs already open, on Pass; `replace` would stack a second copy of the tabs.
+        router.dismissTo(routes.pass);
       },
-      onError: () => {
+      onError: (error) => {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+        // Taken by someone else, or the party ended: read the link again so the page says so.
+        if (!(error instanceof ApiError && error.kind === 'offline')) void preview.refetch();
       },
     });
   };

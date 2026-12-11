@@ -25,7 +25,9 @@ export function ClaimCode({ claim, now }: { claim: PerkClaim; now: Date }) {
     );
   }
 
-  if (claim.status === 'expired') {
+  // Past its time the code is no use at the door, even before the server has marked it expired.
+  const expiresAt = Date.parse(claim.expiresAt);
+  if (claim.status === 'expired' || (Number.isFinite(expiresAt) && expiresAt <= now.getTime())) {
     return (
       <View style={styles.done}>
         <Text style={styles.doneText}>This claim has expired.</Text>

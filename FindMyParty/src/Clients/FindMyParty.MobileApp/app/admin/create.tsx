@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
@@ -8,6 +8,7 @@ import { AdminScreen } from '@/components/admin/admin-screen';
 import { ModalFormHeader } from '@/components/admin/modal-form-header';
 import { PartyFormFields } from '@/components/admin/party-form';
 import { toPartyInput } from '@/components/admin/party-input';
+import { useConfirmDiscard } from '@/components/admin/use-confirm-discard';
 import { usePartyForm } from '@/components/admin/use-party-form';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { keys, useHostVenue } from '@/hooks/queries';
@@ -23,8 +24,13 @@ export default function CreatePartyScreen() {
   const client = useQueryClient();
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // Set at once (state lags a render), so two quick taps, or "Post" and "Save as draft" together, make one
+  // party. The server has no idempotency key for parties, and a failed create is never retried by itself.
+  const inFlight = useRef(false);
+  useConfirmDiscard(form.dirty && !saving);
 
   const save = async (publish: boolean) => {
+    if (inFlight.current) return;
     setSubmitError(null);
     Haptics.selectionAsync();
     if (!form.validate()) {
@@ -37,6 +43,7 @@ export default function CreatePartyScreen() {
       return;
     }
 
+    inFlight.current = true;
     setSaving(true);
     let partyId: string;
     try {
@@ -45,6 +52,7 @@ export default function CreatePartyScreen() {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       setSubmitError(errorText(error));
       setSaving(false);
+      inFlight.current = false;
       return;
     }
 
@@ -67,7 +75,8 @@ export default function CreatePartyScreen() {
 
     await client.invalidateQueries({ queryKey: keys.hostParties });
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    router.replace({ pathname: '/admin/manage', params: { newPartyId: partyId } });
+    // Back to the tabs underneath this modal; `replace` would stack a second copy of them.
+    router.dismissTo({ pathname: '/admin/manage', params: { newPartyId: partyId } });
     if (problems.length > 0) Alert.alert('Party saved', problems.join('\n\n'));
   };
 

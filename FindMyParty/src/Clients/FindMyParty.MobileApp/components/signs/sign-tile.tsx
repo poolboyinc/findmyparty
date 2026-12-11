@@ -1,4 +1,6 @@
-import { Image, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { fonts } from '@/theme';
 import { signLines } from './sign-text';
@@ -30,11 +32,21 @@ const END = { x: 0.67, y: 1 };
 export function SignTile({ text, colorTop, colorBottom, ink, artworkUrl, size, wide = false, style }: Props) {
   const width = wide ? size * 2 : size;
   const frame = [styles.frame, { width, height: size, borderRadius: Math.round(size * 0.25) }, style];
+  // Artwork that will not load falls back to the drawn tile.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
-  if (artworkUrl) {
+  if (artworkUrl && artworkUrl !== failedUrl) {
     return (
       <View style={frame}>
-        <Image source={{ uri: artworkUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors />
+        <Image
+          source={{ uri: artworkUrl }}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          transition={150}
+          onError={() => setFailedUrl(artworkUrl)}
+          accessibilityIgnoresInvertColors
+        />
       </View>
     );
   }

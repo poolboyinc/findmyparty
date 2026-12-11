@@ -1,4 +1,5 @@
 // What the Tonight feed shows and in which section. Pure (no React Native imports), so it runs in plain Node.
+import { cityInstant, cityParts, NIGHT_ENDS_AT_HOUR } from '../../services/cityTime.ts';
 import { crowdBars } from '../../services/crowd.ts';
 import type { City, Party } from '../../types/api.ts';
 import { isOver, nightEnd } from './format.ts';
@@ -9,11 +10,9 @@ export type Filter = (typeof FILTERS)[number] | 'All';
 /** The screen is called Tonight, so that is where it opens. */
 export const DEFAULT_FILTER: Filter = 'Tonight';
 
-const HOUR_MS = 60 * 60_000;
 const FRIDAY = 5;
-/** The weekend starts on Friday evening and runs to the end of Sunday night (six on Monday morning). */
+/** The weekend starts on Friday evening and runs to the end of Sunday night (six on Monday morning), city time. */
 const WEEKEND_STARTS_AT_HOUR = 17;
-const WEEKEND_HOURS = 7 + 24 + 24 + 6;
 
 /** Title, venue name and genre, ignoring case. An empty search matches everything. */
 export function matchesSearch(party: Party, query: string): boolean {
@@ -22,18 +21,18 @@ export function matchesSearch(party: Party, query: string): boolean {
   return `${party.title} ${party.venueName ?? ''} ${party.genre ?? ''}`.toLowerCase().includes(q);
 }
 
-/** The weekend that `now` is in, or the next one. */
+/** The weekend that `now` is in, or the next one, on the city's clock. */
 function weekend(now: number): { from: number; to: number } {
-  const d = new Date(now);
-  const friday = new Date(d.getFullYear(), d.getMonth(), d.getDate(), WEEKEND_STARTS_AT_HOUR);
-  friday.setDate(friday.getDate() - ((d.getDay() - FRIDAY + 7) % 7));
-  let from = friday.getTime();
+  const p = cityParts(now);
+  if (!p) return { from: NaN, to: NaN };
+  const friday = p.day - ((p.weekday - FRIDAY + 7) % 7);
+  const span = (fridayDay: number) => ({
+    from: cityInstant(p.year, p.month, fridayDay, WEEKEND_STARTS_AT_HOUR),
+    to: cityInstant(p.year, p.month, fridayDay + 3, NIGHT_ENDS_AT_HOUR),
+  });
+  const thisOne = span(friday);
   // Monday to Friday afternoon: last weekend is over, so look at the coming one.
-  if (from + WEEKEND_HOURS * HOUR_MS <= now) {
-    friday.setDate(friday.getDate() + 7);
-    from = friday.getTime();
-  }
-  return { from, to: from + WEEKEND_HOURS * HOUR_MS };
+  return thisOne.to <= now ? span(friday + 7) : thisOne;
 }
 
 /** The party's genre is one the user picked as their sound (`useTaste()`), ignoring case. */

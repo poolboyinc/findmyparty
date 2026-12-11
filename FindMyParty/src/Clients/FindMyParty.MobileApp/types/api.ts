@@ -247,10 +247,13 @@ export interface FriendsOut {
   headline: { name: string; others: number; venueName: string } | null;          // "Mila and 2 more at Dr. House"
   venues: FriendsAtVenue[];
 }
-export type ReportReason = 'harassment' | 'fakeProfile' | 'spam' | 'other';
+export type ReportReason = 'harassment' | 'fakeProfile' | 'spam' | 'offensive' | 'misleading' | 'other';
+export type ReportKind = 'user' | 'party' | 'venue' | 'sign';
 export interface AdminReport {
   id: string; reason: ReportReason; note: string | null; createdAt: string; status: 'open' | 'resolved';
   reporter: { userId: string; handle: string }; reported: { userId: string; handle: string; displayName: string; openReports: number };
+  // Content reports name the party/venue/sign; `reported` is then its owner.
+  kind?: ReportKind; targetId?: string | null; targetTitle?: string | null;
 }
 
 // ── signs ──

@@ -122,7 +122,7 @@ export default function FirstRunScreen() {
           onContinue={onContinue}
           saving={saving}
           error={saveError}
-          onBack={() => router.back()}
+          onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))}
         />
       </View>
     );

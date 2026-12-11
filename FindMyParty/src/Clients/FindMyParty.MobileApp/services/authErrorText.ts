@@ -9,6 +9,17 @@ export function loginErrorText(error: unknown): string {
   return errorText(error);
 }
 
+/** A code the app words itself (e.g. `name_not_allowed`), from a problem body or a list of `{ code }`. */
+function knownCode(error: ApiError): string | null {
+  if (error.code) return error.code;
+  if (!Array.isArray(error.data)) return null;
+  for (const item of error.data as unknown[]) {
+    const code: unknown = item && typeof item === 'object' ? (item as { code?: unknown }).code : null;
+    if (code === 'name_not_allowed') return code;
+  }
+  return null;
+}
+
 /** ASP.NET Identity answers a refused sign-up with a list of `{ code, description }`. */
 function firstDescription(data: unknown): string | null {
   if (!Array.isArray(data)) return null;
@@ -21,6 +32,8 @@ function firstDescription(data: unknown): string | null {
 
 export function registerErrorText(error: unknown): string {
   if (error instanceof ApiError && error.status === 400) {
+    const code = knownCode(error);
+    if (code) return errorText(new ApiError(error.kind, error.message, error.status, code, error.data));
     return firstDescription(error.data) ?? 'Could not create the account. Check the email and password.';
   }
   return errorText(error);

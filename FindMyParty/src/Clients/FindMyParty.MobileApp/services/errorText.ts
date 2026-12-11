@@ -19,6 +19,7 @@ const BY_CODE: Record<string, string> = {
   // Build 3 (BUILD-3-SPEC §2.7). `hold_expired` and `already_used` are worded below from the problem body.
   city_unknown: 'That city is not on FindMyParty yet.',
   name_invalid: 'A name is 1 to 40 characters.',
+  name_not_allowed: 'Pick a different name.',
   taste_invalid: 'Pick from the list.',
   acts_invalid: "Set times must be inside the party's hours.",
   reset_invalid: 'That reset link has expired. Ask for a new one.',

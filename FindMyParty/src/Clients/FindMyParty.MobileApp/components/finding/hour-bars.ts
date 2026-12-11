@@ -1,5 +1,6 @@
 // "Tonight by hour" on the venue page (S-11): what each bar is called and how tall it is.
 // Pure (no React Native imports), so it runs in plain Node.
+import { cityParts } from '../../services/cityTime.ts';
 import type { VenueHour } from '../../types/api.ts';
 
 export interface HourBar {
@@ -19,16 +20,16 @@ function two(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-/** The hours as the server sends them (in order), as bars labelled in the phone's own time. */
+/** The hours as the server sends them (in order), as bars labelled on the city's clock. */
 export function hourBars(hours: readonly VenueHour[] | null | undefined): HourBar[] {
   return (hours ?? []).flatMap((hour) => {
-    const at = new Date(hour.at);
-    if (Number.isNaN(at.getTime())) return [];
+    const at = cityParts(hour.at);
+    if (!at) return [];
     const level = Number.isFinite(hour.level) ? Math.min(1, Math.max(0, hour.level)) : 0;
     return [
       {
         key: hour.at,
-        label: hour.kind === 'now' ? 'Now' : two(at.getHours()),
+        label: hour.kind === 'now' ? 'Now' : two(at.hour),
         height: Math.max(MIN_HEIGHT, level),
         kind: hour.kind,
       },
@@ -41,8 +42,7 @@ export function hourChartLabel(hours: readonly VenueHour[] | null | undefined): 
   const bars = (hours ?? []).filter((hour) => !Number.isNaN(Date.parse(hour.at)));
   if (bars.length === 0) return 'Tonight by hour';
   const peak = bars.reduce((best, hour) => (hour.level > best.level ? hour : best), bars[0]);
-  const at = new Date(peak.at);
-  const when = `${two(at.getHours())}:00`;
+  const when = `${two(cityParts(peak.at)?.hour ?? 0)}:00`;
   if (peak.kind === 'now') return 'Tonight by hour. Busiest right now.';
   return `Tonight by hour. Busiest at ${when}${peak.kind === 'usual' ? ', usually' : ''}.`;
 }

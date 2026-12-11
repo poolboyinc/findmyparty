@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Image, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { FormField } from '@/components/admin/form-field';
 import { chooseOption } from '@/components/admin/option-sheet';
@@ -21,6 +22,8 @@ import { DAYS, parseDays, parseTimeString, type Day } from './venue-hours';
 export const VENUE_KINDS = ['Club', 'Bar', 'Rooftop', 'Garden', 'Warehouse', 'Other'] as const;
 const NO_KIND = 'Not set';
 const SAVED_SHOWN_MS = 2400;
+/** The server takes pictures up to 10 MB; bigger ones are stopped here instead of failing mid-upload. */
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 function clockFrom(value: string | null): ClockTime | null {
   const d = parseTimeString(value);
@@ -89,10 +92,15 @@ export function VenueForm({ venue }: { venue: HostVenue }) {
       Alert.alert('Photos are off', 'Allow FindMyParty to use your photos in Settings to add a picture.');
       return;
     }
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [16, 9], quality: 0.85 });
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [16, 9], quality: 0.7 });
     if (result.canceled || !result.assets[0]) return;
+    const asset = result.assets[0];
+    if (asset.fileSize && asset.fileSize > MAX_IMAGE_BYTES) {
+      Alert.alert('Picture too big', 'That picture is over 10 MB. Choose a smaller one.');
+      return;
+    }
     try {
-      await upload.mutateAsync(result.assets[0].uri);
+      await upload.mutateAsync(asset.uri);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (error) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
@@ -100,7 +108,10 @@ export function VenueForm({ venue }: { venue: HostVenue }) {
     }
   };
 
-  const image = resolveMediaUrl(venue.imageUrl);
+  const remoteImage = resolveMediaUrl(venue.imageUrl);
+  // A picture that will not load shows the empty tile, so the host can put a new one in.
+  const [failedImage, setFailedImage] = useState<string | null>(null);
+  const image = remoteImage && remoteImage !== failedImage ? remoteImage : null;
 
   return (
     <View style={styles.wrap}>
@@ -113,7 +124,16 @@ export function VenueForm({ venue }: { venue: HostVenue }) {
         accessibilityLabel={image ? 'Change the venue picture' : 'Add a venue picture'}
         accessibilityState={{ busy: upload.isPending }}
       >
-        {image ? <Image source={{ uri: image }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
+        {image ? (
+          <Image
+            source={{ uri: image }}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={150}
+            onError={() => setFailedImage(image)}
+          />
+        ) : null}
         {upload.isPending ? (
           <ActivityIndicator color={colors.label} />
         ) : image ? null : (

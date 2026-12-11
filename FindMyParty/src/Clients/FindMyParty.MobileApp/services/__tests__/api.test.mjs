@@ -1,7 +1,7 @@
 // Run with: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ApiError, createApi } from '../api.ts';
+import { ApiError, UPLOAD_TIMEOUT_MS, createApi, timeoutFor } from '../api.ts';
 
 const res = (status, body) => ({
   ok: status >= 200 && status < 300,
@@ -198,4 +198,30 @@ test('an optional request with no connection is offline', async () => {
   const { api } = setup({ token: null, respond: () => { throw new Error('Network request failed'); } });
 
   await assert.rejects(api.request('/api/venues', { auth: 'optional' }), failsWith('offline'));
+});
+
+test('an upload waits longer than a JSON request before it counts as offline', async () => {
+  const timeouts = [];
+  const api = createApi({
+    baseUrl: 'https://api.test',
+    fetch: async (_url, _init, timeoutMs) => {
+      timeouts.push(timeoutMs);
+      return res(200, {});
+    },
+    getAccessToken: async () => 'token-1',
+    refresh: async () => 'ok',
+  });
+
+  await api.request('/api/parties/p1', { method: 'PATCH', body: { title: 'x' } });
+  await api.request('/api/parties/p1/image', { method: 'POST', body: new FormData() });
+  await api.request('/api/slow', { timeoutMs: 20_000 });
+
+  assert.deepEqual(timeouts, [undefined, UPLOAD_TIMEOUT_MS, 20_000]);
+});
+
+test('the timeout: given wins, FormData gets the upload timeout, JSON keeps the default', () => {
+  assert.equal(timeoutFor({ body: new FormData(), timeoutMs: 5 }), 5);
+  assert.equal(timeoutFor({ body: new FormData() }), 60_000);
+  assert.equal(timeoutFor({ body: { a: 1 } }), undefined);
+  assert.equal(timeoutFor({}), undefined);
 });

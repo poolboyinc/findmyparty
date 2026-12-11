@@ -30,6 +30,12 @@ test('a refused sign-up with no readable reason still says what to check', () =>
   assert.equal(registerErrorText(new ApiError('invalid', undefined, 400, undefined, [{ code: 'x' }])), fallback);
 });
 
+test('a user name that is not allowed asks for another one', () => {
+  assert.equal(registerErrorText(new ApiError('invalid', 'x', 400, 'name_not_allowed')), 'Pick a different name.');
+  const data = [{ code: 'name_not_allowed', description: 'That user name is not allowed.' }];
+  assert.equal(registerErrorText(new ApiError('invalid', undefined, 400, undefined, data)), 'Pick a different name.');
+});
+
 test('no connection on sign-up is said plainly', () => {
   assert.equal(registerErrorText(new ApiError('offline')), 'No connection. Check your signal and try again.');
 });

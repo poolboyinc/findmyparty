@@ -11,6 +11,13 @@ import { deviceModule, notificationsModule } from './nativeModules';
 // A "no", a simulator, a build without a project id or no signal: nothing happens and nothing is said.
 // Unregistering on log out is in authService.logout (it has to run while the session still works).
 
+/**
+ * Push is part of this build. Only builds made with FMP_PUSH=on carry the push entitlement
+ * (plugins/push-entitlement.js, `extra.push` in app.config.ts). Without it the app never shows the
+ * notification prompt, never registers a token, and settings hides the notification switches.
+ */
+export const PUSH_ENABLED = Constants.expoConfig?.extra?.push === true;
+
 /** AsyncStorage key set to "1" once this phone has shown the system's notification prompt. */
 const PUSH_ASKED_KEY = '@findmyparty/push-asked';
 
@@ -23,7 +30,7 @@ function projectId(): string | null {
 
 /** Push needs a real phone and a project to send through. */
 function canPush(): boolean {
-  return deviceModule()?.isDevice === true && notificationsModule() !== null && projectId() !== null;
+  return PUSH_ENABLED && deviceModule()?.isDevice === true && notificationsModule() !== null && projectId() !== null;
 }
 
 function allowed(Notifications: typeof NotificationsTypes, permission: NotificationsTypes.NotificationPermissionsStatus): boolean {

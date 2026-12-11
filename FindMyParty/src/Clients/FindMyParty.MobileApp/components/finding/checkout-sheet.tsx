@@ -3,11 +3,11 @@ import { StyleSheet, Text, View } from 'react-native';
 import {
   BottomSheetBackdrop,
   BottomSheetModal,
-  BottomSheetView,
+  BottomSheetScrollView,
   type BottomSheetBackdropProps,
 } from '@gorhom/bottom-sheet';
 import * as Haptics from 'expo-haptics';
-import { router } from 'expo-router';
+import { router, useSegments } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import 'react-native-get-random-values';
 import { v4 as uuidv4 } from 'uuid';
@@ -23,7 +23,7 @@ import { errorText } from '@/services/errorText';
 import { askForPush } from '@/services/push';
 import { colors, layout, radii, spacing, typography } from '@/theme';
 import type { BookingQuote, PartyDetail } from '@/types/api';
-import { checkoutLines, estimateHeldUntil } from './checkout';
+import { checkoutLines, estimateHeldUntil, notBookableReason } from './checkout';
 import { dateText, isOver, joinParts, timeText } from './format';
 import { useNow } from './use-now';
 
@@ -42,13 +42,25 @@ function isSignedOut(error: unknown): boolean {
   return error instanceof ApiError && error.kind === 'signed_out';
 }
 
+/** The server allows a few live passes per guest per party; one is all the app ever offers. */
+function isTicketLimit(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'ticket_limit';
+}
+
+const TICKET_LIMIT_TEXT = 'You already have a pass for this party. It is on the Pass tab.';
+
 /**
  * Taking a pass (S-13): how many guests, what the server says it comes to at the door (with the guest's perk),
- * how to pay (at the door; "Pay now" is drawn greyed out and cannot be chosen), until when the spot is held,
- * confirm. Plain on purpose. A failed booking stays in the sheet with its reason; one that went through lands
- * on the Pass tab. Mounted by the party page and by the map's venue sheet.
+ * until when the spot is held, confirm. Paying is at the door, said once next to the total. Plain on purpose.
+ * A failed booking stays in the sheet with its reason; one that went through lands on the Pass tab.
+ * The content scrolls, so Confirm stays reachable on a small phone or with large text.
+ * Mounted by the party page and by the map's venue sheet.
  */
 export const CheckoutSheet = forwardRef<CheckoutSheetRef, Props>(function CheckoutSheet({ party, now: screenNow }, ref) {
+  // Inside the tabs (the map) the Pass tab is a sibling: `navigate` switches to it. From a screen above the tabs
+  // (party page) `dismissTo` pops back to the tabs on Pass. `dismissTo` from inside the tabs is a silent no-op.
+  const inTabs = useSegments()[0] === '(tabs)';
+  const goToPass = () => (inTabs ? router.navigate(routes.pass) : router.dismissTo(routes.pass));
   const insets = useSafeAreaInsets();
   const ownNow = useNow();
   const now = screenNow ?? ownNow;
@@ -58,16 +70,19 @@ export const CheckoutSheet = forwardRef<CheckoutSheetRef, Props>(function Checko
   // The last quote, so the perk row keeps its place while the next guest count is asked for.
   const [lastQuoteAny, setLastQuote] = useState<BookingQuote | null>(null);
   const [count, setCount] = useState(1);
+  // The quote is asked for only while the sheet is up, not by every page that mounts it.
+  const [open, setOpen] = useState(false);
   const { mutate, reset, isPending, error } = useCreateBooking();
 
   const spots = guestLimit(party.remainingCapacity);
-  const bookable = spots >= 1 && !isOver(party, now);
+  const over = isOver(party, now);
+  const reason = notBookableReason(spots, over);
+  const bookable = reason === null;
   const lastQuote = lastQuoteAny?.partyId === party.id ? lastQuoteAny : null;
   const limit = Math.min(spots, lastQuote?.maxGuests ?? spots);
   const guests = Math.max(1, Math.min(count, Math.max(1, limit)));
 
-  // Asked for as soon as the page is open, so the sheet shows the server's numbers when it comes up.
-  const quote = useBookingQuote(bookable ? party.id : undefined, guests);
+  const quote = useBookingQuote(bookable && open ? party.id : undefined, guests);
   useEffect(() => {
     if (quote.data) setLastQuote(quote.data);
   }, [quote.data]);
@@ -83,6 +98,7 @@ export const CheckoutSheet = forwardRef<CheckoutSheetRef, Props>(function Checko
   const heldText = heldUntil === null || Number.isNaN(heldUntil) ? '' : timeText(heldUntil);
   const signedOut = isSignedOut(error) || isSignedOut(quote.error);
   const shownError = error ?? (quoteFailed ? quote.error : null);
+  const hasPass = isTicketLimit(shownError);
 
   useImperativeHandle(
     ref,
@@ -90,6 +106,7 @@ export const CheckoutSheet = forwardRef<CheckoutSheetRef, Props>(function Checko
       present: () => {
         setCount(1);
         reset();
+        setOpen(true);
         sheetRef.current?.present();
       },
       dismiss: () => sheetRef.current?.dismiss(),
@@ -121,7 +138,7 @@ export const CheckoutSheet = forwardRef<CheckoutSheetRef, Props>(function Checko
           void askForPush();
           // Back to the tabs that are already open, on the Pass tab. `replace` would put a second
           // copy of the tabs (and of the map) on top of the first.
-          router.dismissTo(routes.pass);
+          goToPass();
         },
         onError: () => {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
@@ -135,6 +152,11 @@ export const CheckoutSheet = forwardRef<CheckoutSheetRef, Props>(function Checko
     router.replace('/onboarding');
   };
 
+  const showPass = () => {
+    sheetRef.current?.dismiss();
+    goToPass();
+  };
+
   const renderBackdrop = useCallback(
     (props: BottomSheetBackdropProps) => (
       <BottomSheetBackdrop {...props} appearsOnIndex={0} disappearsOnIndex={-1} opacity={0.6} pressBehavior="close" />
@@ -146,11 +168,17 @@ export const CheckoutSheet = forwardRef<CheckoutSheetRef, Props>(function Checko
     <BottomSheetModal
       ref={sheetRef}
       enableDynamicSizing
+      // Never taller than the screen below the status bar; what does not fit scrolls.
+      topInset={insets.top}
+      onDismiss={() => setOpen(false)}
       backdropComponent={renderBackdrop}
       handleIndicatorStyle={styles.handle}
       backgroundStyle={styles.background}
     >
-      <BottomSheetView style={[styles.content, { paddingBottom: insets.bottom + spacing.base }]}>
+      <BottomSheetScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.base }]}
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.heading}>
           <Display size="md" accessibilityRole="header">
             Your pass
@@ -215,33 +243,14 @@ export const CheckoutSheet = forwardRef<CheckoutSheetRef, Props>(function Checko
                 ) : null}
                 <View style={styles.line} />
                 <View style={styles.sumRow}>
-                  <Text style={styles.totalLabel}>To pay at the door</Text>
+                  <Text style={styles.totalLabel}>Total</Text>
                   <Text style={styles.totalAmount}>{lines.total}</Text>
                 </View>
               </>
             )}
           </View>
         </View>
-
-        <View style={styles.block} accessibilityRole="radiogroup" accessibilityLabel="How to pay">
-          <View style={styles.payRow} accessible accessibilityRole="radio" accessibilityState={{ checked: true }} accessibilityLabel="Pay at the door">
-            <View style={styles.radioOn} />
-            <Text style={styles.payOn}>Pay at the door</Text>
-          </View>
-          <View style={styles.line} />
-          {/* Drawn as on the mock and inert: there is no payment in the app yet. */}
-          <View
-            style={styles.payRow}
-            accessible
-            accessibilityRole="radio"
-            accessibilityState={{ checked: false, disabled: true }}
-            accessibilityLabel="Pay now, Apple Pay. Later."
-          >
-            <View style={styles.radioOff} />
-            <Text style={styles.payOff}>Pay now, Apple Pay</Text>
-            <Text style={styles.later}>Later</Text>
-          </View>
-        </View>
+        {lines.free && !lines.perk ? null : <Text style={styles.payLine}>You pay at the door.</Text>}
 
         {heldText ? (
           <Text style={styles.small}>
@@ -254,6 +263,20 @@ export const CheckoutSheet = forwardRef<CheckoutSheetRef, Props>(function Checko
           <>
             <Text style={styles.strong}>Sign in to take a pass</Text>
             <PrimaryButton label="Sign in" onPress={signIn} accessibilityHint="Opens the sign in screen" />
+          </>
+        ) : hasPass ? (
+          <>
+            <Text style={styles.strong} accessibilityRole="alert">
+              {TICKET_LIMIT_TEXT}
+            </Text>
+            <PrimaryButton label="Show pass" onPress={showPass} accessibilityHint="Opens the Pass tab" />
+          </>
+        ) : reason ? (
+          <>
+            <Text style={styles.strong} accessibilityRole="alert">
+              {reason}
+            </Text>
+            <PrimaryButton label="Close" variant="secondary" onPress={() => sheetRef.current?.dismiss()} />
           </>
         ) : (
           <>
@@ -272,12 +295,12 @@ export const CheckoutSheet = forwardRef<CheckoutSheetRef, Props>(function Checko
               label="Confirm pass"
               onPress={confirm}
               loading={isPending}
-              disabled={!bookable || quoteFailed}
+              disabled={quoteFailed}
               accessibilityHint="Takes the pass. You pay at the door."
             />
           </>
         )}
-      </BottomSheetView>
+      </BottomSheetScrollView>
     </BottomSheetModal>
   );
 });
@@ -309,7 +332,6 @@ function StepButton({ sfSymbol, ionicon, label, disabled, onPress }: StepButtonP
 }
 
 const STEP = 40;
-const RADIO = 20;
 const SUM_ROW = 48;
 
 const styles = StyleSheet.create({
@@ -423,42 +445,11 @@ const styles = StyleSheet.create({
     color: colors.label,
     fontVariant: ['tabular-nums'],
   },
-  payRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    minHeight: SUM_ROW,
-    paddingVertical: spacing.md,
-  },
-  radioOn: {
-    width: RADIO,
-    height: RADIO,
-    borderRadius: RADIO / 2,
-    borderWidth: 6,
-    borderColor: colors.tint,
-  },
-  radioOff: {
-    width: RADIO,
-    height: RADIO,
-    borderRadius: RADIO / 2,
-    borderWidth: 1.5,
-    borderColor: colors.labelTertiary,
-  },
-  payOn: {
-    ...typography.subheadline,
-    fontWeight: '700',
-    color: colors.label,
-    flex: 1,
-  },
-  payOff: {
-    ...typography.subheadline,
-    color: colors.labelTertiary,
-    flex: 1,
-  },
-  later: {
-    ...typography.caption1,
-    fontWeight: '600',
-    color: colors.labelTertiary,
+  payLine: {
+    ...typography.footnote,
+    color: colors.labelSecondary,
+    marginTop: -spacing.sm,
+    paddingHorizontal: spacing.base,
   },
   held: {
     fontWeight: '700',

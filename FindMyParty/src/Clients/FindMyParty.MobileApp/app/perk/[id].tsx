@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Alert, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { ZoomIn } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -9,7 +8,8 @@ import { PressableScale, useReducedMotion } from '@/components/afterglow/motion'
 import { SponsoredTag } from '@/components/afterglow/sponsored-tag';
 import { Failed, Loading } from '@/components/afterglow/state';
 import { Display } from '@/components/afterglow/text';
-import { SquareControl } from '@/components/finding/hero';
+import { SquareControl, goBackOrHome } from '@/components/finding/hero';
+import { useNow } from '@/components/finding/use-now';
 import { ClaimCode } from '@/components/glow/claim-code';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { useClaimPerk, useGlow, usePerk } from '@/hooks/queries';
@@ -40,7 +40,7 @@ export default function PerkScreen() {
   return (
     <View style={[styles.root, { paddingTop: top }]}>
       <View style={styles.bar}>
-        <SquareControl sfSymbol="xmark" ionicon="close" onPress={() => router.back()} accessibilityLabel="Close" tone="solid" />
+        <SquareControl sfSymbol="xmark" ionicon="close" onPress={goBackOrHome} accessibilityLabel="Close" tone="solid" />
       </View>
 
       {perk.data ? (
@@ -62,7 +62,9 @@ export default function PerkScreen() {
 function PerkBody({ perk, balance, bottom }: { perk: PerkItem; balance: number | null; bottom: number }) {
   const claimPerk = useClaimPerk();
   const reduceMotion = useReducedMotion();
-  const [now] = useState(() => new Date());
+  // Ticks, so the code goes away when the claim runs out while the page is open.
+  const nowMs = useNow(15_000);
+  const now = new Date(nowMs);
 
   // The answer to the claim shows at once; the refetch it triggers brings the same claim back.
   const claim = perk.claim ?? claimPerk.data ?? null;

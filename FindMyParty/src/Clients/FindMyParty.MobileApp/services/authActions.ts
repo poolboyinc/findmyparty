@@ -23,7 +23,10 @@ export function registerDetailed(userName: string, email: string, password: stri
   return startSession('/api/auth/register', { userName, email, password } satisfies RegisterRequest);
 }
 
+/** What Apple gives besides the identity token (see `ExternalAuthRequest`). */
+export type AppleExtras = Pick<ExternalAuthRequest, 'authorizationCode' | 'nonce'>;
+
 /** `provider` is "google" or "apple"; `idToken` is the provider's identity token. */
-export function externalSignInDetailed(provider: string, idToken: string, name?: string): Promise<void> {
-  return startSession('/api/auth/external', { provider, idToken, name } satisfies ExternalAuthRequest);
+export function externalSignInDetailed(provider: string, idToken: string, name?: string, extras: AppleExtras = {}): Promise<void> {
+  return startSession('/api/auth/external', { provider, idToken, name, ...extras } satisfies ExternalAuthRequest);
 }

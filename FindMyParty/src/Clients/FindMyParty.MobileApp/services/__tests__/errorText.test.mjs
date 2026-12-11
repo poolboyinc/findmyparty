@@ -107,3 +107,7 @@ test('a pass used before with only a time, or with nothing, still says so', () =
 test('reasons that are never shown fall back to a plain sentence', () => {
   assert.equal(errorText(new ApiError('not_found', 'x', 404, 'referrer_unknown')), 'That could not be found. It may have been removed.');
 });
+
+test('a name that is not allowed asks for another one', () => {
+  assert.equal(errorText(new ApiError('invalid', 'x', 400, 'name_not_allowed')), 'Pick a different name.');
+});

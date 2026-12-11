@@ -23,7 +23,7 @@ export default function SharedRecapScreen() {
 
   const close = () => {
     if (router.canGoBack()) router.back();
-    else router.replace('/(tabs)');
+    else router.dismissTo('/(tabs)');
   };
 
   const title = recap.data ? `${ownerLine(recap.data.handle, null)}'s night` : 'A night out';
@@ -36,7 +36,7 @@ export default function SharedRecapScreen() {
         <View style={[styles.button, { width: cardWidth }]}>
           <PrimaryButton
             label="See what is on tonight"
-            onPress={() => router.replace('/(tabs)')}
+            onPress={() => router.dismissTo('/(tabs)')}
             accessibilityHint="Opens the city map"
           />
         </View>

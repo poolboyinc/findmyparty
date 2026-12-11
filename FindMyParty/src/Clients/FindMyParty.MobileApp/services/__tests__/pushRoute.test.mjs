@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pushRoute } from '../../components/app/push-route.ts';
+import { SIGNS_SELF_SERVE } from '../../constants/signs.ts';
 
 test('pass pushes open the Pass tab', () => {
   assert.equal(pushRoute({ type: 'scanned', bookingId: 'b1' }), '/(tabs)/pass');
@@ -25,7 +26,10 @@ test('the recap opens that night', () => {
 });
 
 test('a reviewed sign opens Promote', () => {
-  assert.equal(pushRoute({ type: 'sign_reviewed', signId: 's' }), '/admin/promote');
+  // Promote is off while hosts cannot book their own signs (constants/signs.ts).
+  assert.equal(pushRoute({ type: 'sign_reviewed', signId: 's' }), SIGNS_SELF_SERVE ? '/admin/promote' : '/admin');
+  assert.equal(pushRoute({ type: 'party_cancelled', partyId: 'p' }), '/(tabs)/pass');
+  assert.equal(pushRoute({ type: 'report_filed' }), '/admin/review');
 });
 
 test('anything else goes nowhere', () => {

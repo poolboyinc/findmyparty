@@ -5,9 +5,11 @@ import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PressableScale } from '@/components/afterglow/motion';
 import { SponsoredTag } from '@/components/afterglow/sponsored-tag';
+import { ReportContentButton } from '@/components/report/report-content-button';
 import { routes } from '@/constants/routes';
 import { useHideSign, usePerk } from '@/hooks/queries';
 import { errorText } from '@/services/errorText';
+import { withAccount } from '@/services/signInPrompt';
 import { colors, layout, radii, spacing, typography } from '@/theme';
 import type { MapSign, PerkItem } from '@/types/api';
 import { SignTile } from './sign-tile';
@@ -27,8 +29,8 @@ const TILE = 55;
 
 /**
  * The card a sign opens on the map (S-19): amber "Sponsored" and "Why am I seeing this?", the brand's
- * tile, what it offers, and two things to do: take the offer, or hide the sign. A venue's own sign
- * (`own`) is not an ad, so it has no "Sponsored" line.
+ * tile, what it offers, and two things to do: take the offer, or hide the sign. Under them, a quiet
+ * "Report this sign". A venue's own sign (`own`) is not an ad, so it has no "Sponsored" line.
  *
  * Usage (the map screen): `<SignCardSheet sign={selectedSign} onDismiss={() => setSelectedSignId(null)} />`
  */
@@ -73,6 +75,15 @@ export function SignCardSheet({ sign, onDismiss }: Props) {
 
   /** Close first, so the card is not still open when the user comes back. */
   const open = (href: Href) => {
+    // A perk is an account thing (Glow); signed out, ask to sign in here instead of letting the root guard
+    // send the guest to the welcome screen.
+    if (typeof href === 'string' && href.startsWith('/perk/')) {
+      void withAccount(() => {
+        close();
+        router.push(href);
+      }, 'Sign in to use this perk.');
+      return;
+    }
     close();
     router.push(href);
   };
@@ -80,10 +91,12 @@ export function SignCardSheet({ sign, onDismiss }: Props) {
   const onHide = () => {
     if (!shown) return;
     const id = shown.id;
-    close();
-    hide.mutate(id, {
-      onError: (error) => Alert.alert('Could not hide this sign', errorText(error)),
-    });
+    void withAccount(() => {
+      close();
+      hide.mutate(id, {
+        onError: (error) => Alert.alert('Could not hide this sign', errorText(error)),
+      });
+    }, 'You need an account to hide signs.');
   };
 
   return (
@@ -191,6 +204,8 @@ function Card({ sign, onWhy, onOpen, onHide, hiding }: CardProps) {
           <Text style={styles.hideLabel}>Hide</Text>
         </PressableScale>
       </View>
+
+      <ReportContentButton kind="sign" id={sign.id} />
     </>
   );
 }

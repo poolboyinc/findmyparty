@@ -1,22 +1,18 @@
 // Words and numbers on the Pass: day, time, money, and the split into coming up and earlier.
-// Pure, no React. Times are shown in the phone's local time, 24-hour.
+// Pure, no React. Times are shown on the city's clock (whatever zone the phone is in), 24-hour.
 import type { Booking, GuestPass, Pass } from '@/types/api';
-
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
-const DAY_MS = 86_400_000;
+import { cityClock, cityDate, cityDayNumber, cityParts } from '../../services/cityTime.ts';
 
 const two = (n: number) => String(n).padStart(2, '0');
-const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
 /** "23:00" */
 export function clock(date: Date): string {
-  return `${two(date.getHours())}:${two(date.getMinutes())}`;
+  return cityClock(date);
 }
 
 /** "Fri 6 Nov" */
 export function shortDate(date: Date): string {
-  return `${WEEKDAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]}`;
+  return cityDate(date);
 }
 
 /**
@@ -24,10 +20,9 @@ export function shortDate(date: Date): string {
  * in the small hours after this evening, still counts as tonight.
  */
 export function dayWord(date: Date, nowMs: number): string {
-  const now = new Date(nowMs);
-  const days = Math.round((startOfDay(date) - startOfDay(now)) / DAY_MS);
+  const days = cityDayNumber(date) - cityDayNumber(nowMs);
   if (days <= 0) return 'Tonight';
-  if (days === 1) return date.getHours() < 6 && now.getHours() >= 12 ? 'Tonight' : 'Tomorrow';
+  if (days === 1) return (cityParts(date)?.hour ?? 0) < 6 && (cityParts(nowMs)?.hour ?? 0) >= 12 ? 'Tonight' : 'Tomorrow';
   return shortDate(date);
 }
 

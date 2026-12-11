@@ -6,8 +6,18 @@ const REASONS: Record<ReportReason, string> = {
   harassment: 'Harassment',
   fakeProfile: 'Fake profile',
   spam: 'Spam',
+  offensive: 'Offensive',
+  misleading: 'Misleading or fake',
   other: 'Something else',
 };
+
+const KINDS = { party: 'Party', venue: 'Venue', sign: 'Sign' } as const;
+
+/** "Party: NYE Glitter Ball" for a report about content; null for a report about a person. */
+export function reportedContentLine(report: Pick<AdminReport, 'kind' | 'targetTitle'>): string | null {
+  if (!report.kind || report.kind === 'user') return null;
+  return `${KINDS[report.kind]}: ${report.targetTitle ?? 'already removed'}`;
+}
 
 export function reasonText(reason: ReportReason): string {
   return REASONS[reason] ?? 'Something else';

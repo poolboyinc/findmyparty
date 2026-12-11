@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import * as Haptics from 'expo-haptics';
+import { withAccount } from '@/services/signInPrompt';
 import { useSaved, useToggleSaved } from './queries';
 
 export type SavedKind = 'party' | 'venue';
@@ -31,12 +32,17 @@ export function useSavedItems(): SavedItems {
 
   const toggle = useCallback(
     (kind: SavedKind, id: string) => {
-      mutate(
-        { kind, id, saved: !sets[kind].has(id) },
-        {
-          // The heart has already gone back; a short buzz says it did not take.
-          onError: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error),
-        },
+      // Signed out, the heart asks to sign in instead.
+      void withAccount(
+        () =>
+          mutate(
+            { kind, id, saved: !sets[kind].has(id) },
+            {
+              // The heart has already gone back; a short buzz says it did not take.
+              onError: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error),
+            },
+          ),
+        kind === 'party' ? 'You need an account to save parties.' : 'You need an account to save venues.',
       );
     },
     [mutate, sets],

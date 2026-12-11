@@ -1,4 +1,6 @@
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { DashboardSectionHeader } from '@/components/admin/dashboard-section-header';
 import { PressableScale } from '@/components/afterglow/motion';
@@ -10,6 +12,7 @@ import { FormField, FormTextArea } from './form-field';
 import { LineupEditor } from './lineup-editor';
 import { chooseOption } from './option-sheet';
 import { PickerField } from './picker-field';
+import { nightDay } from './party-input';
 import { DateField, TimeField } from './time-field';
 import type { PartyForm } from './use-party-form';
 
@@ -21,9 +24,9 @@ const AGE_OPTIONS: readonly { value: number | null; label: string }[] = [
   ...AGE_LIMITS.map((age) => ({ value: age, label: `${age}+` })),
 ];
 
-function today(): Date {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+/** Tonight's night in the city: after midnight it is still the night before, so it can still be picked. */
+function tonight(): Date {
+  return nightDay(new Date());
 }
 
 /**
@@ -32,7 +35,10 @@ function today(): Date {
  */
 export function PartyFormFields({ form }: { form: PartyForm }) {
   const { draft, set, errors } = form;
-  const coverPreview = form.imageUri ?? form.existingImageUrl;
+  const coverSource = form.imageUri ?? form.existingImageUrl;
+  // A cover that will not load shows the empty tile, so a new one can be picked.
+  const [failedCover, setFailedCover] = useState<string | null>(null);
+  const coverPreview = coverSource && coverSource !== failedCover ? coverSource : null;
 
   const pickGenre = () =>
     chooseOption('Genre', [...PARTY_GENRES, NO_GENRE], (index) => set('genre', index < PARTY_GENRES.length ? PARTY_GENRES[index] : null));
@@ -67,7 +73,7 @@ export function PartyFormFields({ form }: { form: PartyForm }) {
 
       <View style={styles.section}>
         <DashboardSectionHeader title="When" />
-        <DateField label="Date" value={draft.day} minimumDate={today()} onChange={(d) => set('day', d)} />
+        <DateField label="Night" value={draft.day} minimumDate={tonight()} onChange={(d) => set('day', d)} />
         <View style={styles.row}>
           <View style={styles.half}>
             <TimeField label="Starts" value={draft.start} onChange={(t) => set('start', t)} />
@@ -140,7 +146,14 @@ export function PartyFormFields({ form }: { form: PartyForm }) {
           accessibilityHint="Opens your photos"
         >
           {coverPreview ? (
-            <Image source={{ uri: coverPreview }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+            <Image
+              source={{ uri: coverPreview }}
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={150}
+              onError={() => setFailedCover(coverPreview)}
+            />
           ) : (
             <View style={styles.imageEmpty}>
               <Icon sfSymbol="photo" ionicon="image-outline" size={32} color={colors.labelTertiary} />

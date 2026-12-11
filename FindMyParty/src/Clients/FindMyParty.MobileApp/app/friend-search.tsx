@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,6 +7,7 @@ import { Display } from '@/components/afterglow/text';
 import { BackControl } from '@/components/finding/hero';
 import { relationButton, searchTerm } from '@/components/people/people';
 import { PersonRow, RowButton } from '@/components/people/person-row';
+import { PersonSheet, type PersonSheetRef } from '@/components/people/person-sheet';
 import { shareInvite } from '@/components/people/share-invite';
 import { SettingRow } from '@/components/ui/setting-row';
 import { useAcceptFriend, useBlockUser, useFriends, useRemoveFriend, useSendFriendRequest, useUserSearch } from '@/hooks/queries';
@@ -17,7 +18,7 @@ import type { UserCard } from '@/types/api';
 /** Wait this long after the last key before asking the server. */
 const DEBOUNCE_MS = 250;
 
-/** Add friends: search by name or @handle, then Add, Accept or take a request back. */
+/** Add friends: search by name or @handle, then Add, Accept or take a request back. A row opens Report and Block. */
 export default function FriendSearchScreen() {
   const insets = useSafeAreaInsets();
   const [input, setInput] = useState('');
@@ -34,6 +35,7 @@ export default function FriendSearchScreen() {
   const accept = useAcceptFriend();
   const remove = useRemoveFriend();
   const block = useBlockUser();
+  const sheet = useRef<PersonSheetRef>(null);
 
   const busy = (user: UserCard) =>
     (send.isPending && send.variables === user.userId) ||
@@ -113,7 +115,15 @@ export default function FriendSearchScreen() {
             renderItem={({ item }) => {
               const button = relationButton(item.relation);
               return (
-                <PersonRow person={item}>
+                <PersonRow
+                  person={item}
+                  onPress={
+                    item.relation === 'blocked'
+                      ? undefined
+                      : () => sheet.current?.present({ ...item, isFriend: item.relation === 'friend' })
+                  }
+                  accessibilityHint="Report or block"
+                >
                   <RowButton
                     label={button.label}
                     tone={button.quiet ? 'quiet' : 'fill'}
@@ -133,6 +143,8 @@ export default function FriendSearchScreen() {
       ) : (
         <Loading />
       )}
+
+      <PersonSheet ref={sheet} />
     </View>
   );
 }

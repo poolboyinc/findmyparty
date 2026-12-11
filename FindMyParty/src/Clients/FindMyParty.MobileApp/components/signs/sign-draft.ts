@@ -18,7 +18,8 @@ export type SignDraft = {
   artworkUrl: string | null;
 };
 
-let draft: SignDraft = { week: null, partyId: undefined, text: '', presetId: DEFAULT_PRESET.id, artworkUrl: null };
+const EMPTY_DRAFT: SignDraft = { week: null, partyId: undefined, text: '', presetId: DEFAULT_PRESET.id, artworkUrl: null };
+let draft: SignDraft = EMPTY_DRAFT;
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -35,6 +36,11 @@ function snapshot(): SignDraft {
 export function setSignDraft(patch: Partial<SignDraft>) {
   draft = { ...draft, ...patch };
   listeners.forEach((listener) => listener());
+}
+
+/** Forgets the sign being made (at sign-out, so the next account starts clean). */
+export function resetSignDraft() {
+  setSignDraft(EMPTY_DRAFT);
 }
 
 export function useSignDraft(): SignDraft {

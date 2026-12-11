@@ -1,3 +1,5 @@
+import { SIGNS_SELF_SERVE } from '../../constants/signs.ts';
+
 // Where a tapped push goes (BUILD-3-SPEC §3.6), from its `data`. Pure, tested in
 // services/__tests__/pushRoute.test.mjs. The flare for `scanned` is ScanMomentHost's (it listens itself);
 // this only says which screen to open under it.
@@ -16,6 +18,7 @@ export function pushRoute(data: unknown): string | null {
     case 'scanned':
     case 'hold_ending':
     case 'guest_pass_claimed':
+    case 'party_cancelled':
       return '/(tabs)/pass';
     case 'party_published': {
       const partyId = field(values, 'partyId');
@@ -29,8 +32,12 @@ export function pushRoute(data: unknown): string | null {
       const date = field(values, 'date');
       return date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? `/night/${date}` : null;
     }
+    case 'report_filed':
+      // Admins: reports wait on the platform review screen.
+      return '/admin/review';
     case 'sign_reviewed':
-      return '/admin/promote';
+      // Promote is only there while hosts book their own signs.
+      return SIGNS_SELF_SERVE ? '/admin/promote' : '/admin';
     default:
       return null;
   }

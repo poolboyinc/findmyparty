@@ -1,6 +1,6 @@
 import { Alert, Linking } from 'react-native';
 
-export const SUPPORT_EMAIL = 'support@findmyparty.com';
+export const SUPPORT_EMAIL = 'support@findmyparty.app';
 
 /** Opens the mail app with a message to support. With no mail app set up, shows the address instead. */
 export function emailSupport(subject?: string): void {

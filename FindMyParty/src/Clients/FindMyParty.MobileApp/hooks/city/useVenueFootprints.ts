@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import type { MapView } from '@rnmapbox/maps';
 import { LAYER } from '@/components/city/constants';
-import { footprintFromServer, pickFootprint, type Footprint } from '@/components/city/footprint';
+import { footprintFromServer, inVisibleBounds, pickFootprint, type Footprint } from '@/components/city/footprint';
 import type { VenueOnMap } from '@/components/city/geojson';
 
 /** Points around a venue in which its building is looked for. */
@@ -35,12 +35,15 @@ function stored(venue: VenueOnMap): Footprint | null {
 
 async function scan(map: MapView | null, venues: readonly VenueOnMap[]): Promise<void> {
   if (!map || busy) return;
-  // A venue whose building the server knows needs no looking for.
-  const missing = venues.filter((venue) => !stored(venue) && foundAt.get(venue.id) !== placeOf(venue));
-  if (missing.length === 0) return;
+  // A venue whose building the server knows, or that was found already, needs no looking for.
+  const unresolved = venues.filter((venue) => !stored(venue) && foundAt.get(venue.id) !== placeOf(venue));
+  if (unresolved.length === 0) return;
   busy = true;
   let next: Record<string, Footprint> | null = null;
   try {
+    // Only what is on screen: the map has drawn no buildings anywhere else.
+    const bounds = await map.getVisibleBounds().catch(() => null);
+    const missing = unresolved.filter((venue) => inVisibleBounds([venue.longitude, venue.latitude], bounds));
     for (const venue of missing) {
       try {
         const at: [number, number] = [venue.longitude, venue.latitude];

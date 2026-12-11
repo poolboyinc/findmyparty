@@ -9,9 +9,11 @@
 //
 // Mutations invalidate the keys the spec names; the ones marked optimistic change the cache first and
 // put it back if the server says no.
+import { useIsFocused } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '@/services/apiClient';
 import { authService } from '@/services/authService';
+import { fetchAllPages, uniqueById } from '@/services/paging';
 import type {
   AdminReport,
   AdminSign,
@@ -214,11 +216,23 @@ export function useCities() {
   });
 }
 
-/** Open parties, soonest first, each with its venue name and crowd range. `city` is a slug; without it, every city. */
+/** The server's largest page of parties. */
+const PARTY_PAGE = 100;
+
+/**
+ * Open parties, soonest first, each with its venue name and crowd range. `city` is a slug; without it, every
+ * city. Every page is read (the server gives 100 at most per page), so a busy weekend is not cut off.
+ */
 export function useParties(city?: string) {
   return useQuery({
     queryKey: keys.partyList(city),
-    queryFn: () => api.request<Party[]>(`/api/parties${query({ pageSize: 100, city })}`, OPTIONAL),
+    queryFn: async () =>
+      uniqueById(
+        await fetchAllPages(
+          (page) => api.request<Party[]>(`/api/parties${query({ page, pageSize: PARTY_PAGE, city })}`, OPTIONAL),
+          PARTY_PAGE,
+        ),
+      ),
   });
 }
 
@@ -359,9 +373,14 @@ export function useCancelBooking() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (bookingId: string) => api.request<void>(`/api/bookings/${bookingId}`, { method: 'DELETE' }),
-    onSuccess: () => {
+    onSuccess: (_data, bookingId) => {
+      // The party's spots, the pass itself and the map's "your pass is ready" all change with it.
+      const partyId = client.getQueryData<Booking[]>(keys.bookings)?.find((b) => b.id === bookingId)?.partyId;
       client.invalidateQueries({ queryKey: keys.bookings });
       client.invalidateQueries({ queryKey: keys.parties });
+      client.invalidateQueries({ queryKey: partyId ? keys.party(partyId) : ['party'] });
+      client.invalidateQueries({ queryKey: keys.passes });
+      client.invalidateQueries({ queryKey: keys.venues });
       client.invalidateQueries({ queryKey: keys.quotes });
     },
   });
@@ -599,13 +618,15 @@ export function useSetPrivacy() {
         method: 'PATCH',
         body: input,
       }),
-    onSuccess: () => {
-      client.invalidateQueries({ queryKey: keys.profile });
-      client.invalidateQueries({ queryKey: keys.friends });
-      client.invalidateQueries({ queryKey: keys.friendsOut });
-      client.invalidateQueries({ queryKey: keys.parties });
-      client.invalidateQueries({ queryKey: keys.venues });
-    },
+    // Returned, so the switch stays busy until the screens it changes have been read again.
+    onSuccess: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: keys.profile }),
+        client.invalidateQueries({ queryKey: keys.friends }),
+        client.invalidateQueries({ queryKey: keys.friendsOut }),
+        client.invalidateQueries({ queryKey: keys.parties }),
+        client.invalidateQueries({ queryKey: keys.venues }),
+      ]),
   });
 }
 
@@ -681,13 +702,18 @@ export function useHostVenue() {
   return useQuery({ queryKey: keys.hostVenue, queryFn: () => api.request<HostVenue>('/api/hosts/profile') });
 }
 
-/** The night in numbers for one of the host's parties. Refreshes every 10 seconds while mounted. */
+/**
+ * The night in numbers for one of the host's parties. Refreshes every 10 seconds while its screen is in
+ * front (a tab left open behind another does not poll), and stops once the party has ended.
+ */
 export function usePartyLive(partyId: string | undefined) {
+  const focused = useIsFocused();
   return useQuery({
     queryKey: keys.partyLive(partyId ?? ''),
     queryFn: () => api.request<PartyLive>(`/api/parties/${partyId}/live`),
     enabled: !!partyId,
-    refetchInterval: 10_000,
+    subscribed: focused,
+    refetchInterval: (query) => (query.state.data?.status === 'ended' ? false : 10_000),
   });
 }
 
@@ -927,7 +953,12 @@ export function useReviewSign() {
       input.approve
         ? api.request<void>(`/api/admin/signs/${input.id}/approve`, { method: 'POST' })
         : api.request<void>(`/api/admin/signs/${input.id}/reject`, { method: 'POST', body: { note: input.note } }),
-    onSuccess: () => client.invalidateQueries({ queryKey: keys.adminSigns }),
+    onSuccess: () => {
+      // An approved sign goes on the map, so the map's signs are read again too.
+      client.invalidateQueries({ queryKey: keys.signs });
+      client.invalidateQueries({ queryKey: keys.hostSigns });
+      return client.invalidateQueries({ queryKey: keys.adminSigns });
+    },
   });
 }
 
@@ -943,8 +974,12 @@ export function useAdminReports(status?: AdminReport['status']) {
 export function useResolveReport() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (input: { id: string; action: 'dismiss' | 'suspendSharing' | 'ban' }) =>
+    mutationFn: (input: { id: string; action: 'dismiss' | 'suspendSharing' | 'ban' | 'removeContent' }) =>
       api.request<void>(`/api/admin/reports/${input.id}/resolve`, { method: 'POST', body: { action: input.action } }),
-    onSuccess: () => client.invalidateQueries({ queryKey: keys.adminReports }),
+    // Removing content changes what guests see (a party hidden, a sign gone, a venue picture dropped).
+    onSuccess: (_data, input) =>
+      input.action === 'removeContent'
+        ? client.invalidateQueries()
+        : client.invalidateQueries({ queryKey: keys.adminReports }),
   });
 }

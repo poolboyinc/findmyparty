@@ -6,7 +6,7 @@ import { useResolveReport, useReviewSign } from '@/hooks/queries';
 import { errorText } from '@/services/errorText';
 import { colors, radii, spacing, typography } from '@/theme';
 import type { AdminReport, AdminSign } from '@/types/api';
-import { openReportsLine, reportedByLine } from './review-format';
+import { openReportsLine, reportedByLine, reportedContentLine } from './review-format';
 import { bookingTitle, dateRange, dayText, euros } from './sign-format';
 import { signLines } from './sign-text';
 import { SignTile } from './sign-tile';
@@ -95,7 +95,8 @@ export function ReportCard({ report }: { report: AdminReport }) {
   const resolve = useResolveReport();
   const more = openReportsLine(report.reported.openReports);
 
-  const act = (action: 'dismiss' | 'suspendSharing' | 'ban') => {
+  const content = reportedContentLine(report);
+  const act = (action: 'dismiss' | 'suspendSharing' | 'ban' | 'removeContent') => {
     resolve.mutate(
       { id: report.id, action },
       {
@@ -111,12 +112,19 @@ export function ReportCard({ report }: { report: AdminReport }) {
       { text: 'Ban', style: 'destructive', onPress: () => act('ban') },
     ]);
 
+  const confirmRemove = () =>
+    Alert.alert('Take it down?', 'A party is cancelled and hidden, a sign is rejected, a venue loses its picture.', [
+      { text: 'Keep', style: 'cancel' },
+      { text: 'Take down', style: 'destructive', onPress: () => act('removeContent') },
+    ]);
+
   return (
     <View style={styles.card}>
       <View style={styles.text}>
         <Text style={styles.title}>
           {report.reported.displayName} <Text style={styles.handle}>@{report.reported.handle}</Text>
         </Text>
+        {content ? <Text style={styles.line}>{content}</Text> : null}
         <Text style={styles.line}>{reportedByLine(report)}</Text>
         {report.note ? <Text style={styles.quote}>{report.note}</Text> : null}
         {more ? <Text style={styles.warn}>{more}</Text> : null}
@@ -124,6 +132,9 @@ export function ReportCard({ report }: { report: AdminReport }) {
       </View>
       <View style={styles.actions}>
         <Action label="Dismiss" onPress={() => act('dismiss')} disabled={resolve.isPending} />
+        {content && report.targetTitle ? (
+          <Action label="Take down" tone="danger" onPress={confirmRemove} disabled={resolve.isPending} busy={resolve.isPending && resolve.variables?.action === 'removeContent'} />
+        ) : null}
         <Action label="Suspend sharing" onPress={() => act('suspendSharing')} disabled={resolve.isPending} />
         <Action label="Ban" tone="danger" onPress={confirmBan} disabled={resolve.isPending} busy={resolve.isPending && resolve.variables?.action === 'ban'} />
       </View>

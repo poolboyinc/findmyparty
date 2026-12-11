@@ -14,11 +14,13 @@ import { HourChart } from '@/components/finding/hour-chart';
 import { PerkRows } from '@/components/finding/perk-rows';
 import { shareLink } from '@/components/finding/share';
 import { useNow } from '@/components/finding/use-now';
+import { ReportContentButton } from '@/components/report/report-content-button';
 import { SectionHeader } from '@/components/ui/section-header';
 import { useFollowVenue, useVenue } from '@/hooks/queries';
 import { useSavedItems } from '@/hooks/useSaved';
 import { crowdText } from '@/services/crowd';
-import { askForPush } from '@/services/push';
+import { askForPush, PUSH_ENABLED } from '@/services/push';
+import { withAccount } from '@/services/signInPrompt';
 import { colors, layout, radii, spacing, typography } from '@/theme';
 import type { Party, Venue } from '@/types/api';
 
@@ -86,15 +88,25 @@ export default function VenueScreen() {
   const saved = isSaved('venue', venue.id);
   const following = venue.following;
 
-  const toggleFollow = () => {
-    const follow = !following;
-    setFollow(
-      { venueId: venue.id, follow },
-      { onError: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error) },
-    );
-    // The moment a follow means something: ask once whether we may tell them about new parties.
-    if (follow) void askForPush();
-  };
+  const toggleFollow = () =>
+    void withAccount(() => {
+      const follow = !following;
+      setFollow(
+        { venueId: venue.id, follow },
+        { onError: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error) },
+      );
+      // The moment a follow means something: ask once whether we may tell them about new parties.
+      if (follow) void askForPush();
+    }, 'You need an account to follow a venue.');
+
+  // Without push in this build (services/push.ts), the hint promises no message.
+  const followHint = PUSH_ENABLED
+    ? following
+      ? 'Stops telling you about new parties here'
+      : 'Tells you when this venue posts a party'
+    : following
+      ? 'Stops following this venue'
+      : 'Follows this venue';
 
   const share = () => shareLink(venue.name, `${venue.name} on FindMyParty:`, `/v/${venue.id}`);
 
@@ -110,6 +122,7 @@ export default function VenueScreen() {
         overlap={OVERLAP}
         heroHeight={Math.round(windowHeight * HERO_SHARE)}
         bottomSpace={insets.bottom + spacing.xl}
+        onRefresh={() => refetch()}
         actions={
           <>
             <SquareControl
@@ -142,7 +155,7 @@ export default function VenueScreen() {
               style={styles.follow}
               accessibilityRole="button"
               accessibilityLabel={following ? `Following ${venue.name}` : `Follow ${venue.name}`}
-              accessibilityHint={following ? 'Stops telling you about new parties here' : 'Tells you when this venue posts a party'}
+              accessibilityHint={followHint}
               accessibilityState={{ selected: following }}
             >
               <Text style={[styles.followLabel, following && styles.followingLabel]}>{following ? 'Following' : 'Follow'}</Text>
@@ -204,6 +217,10 @@ export default function VenueScreen() {
               </View>
             </>
           ) : null}
+
+          <View style={styles.report}>
+            <ReportContentButton kind="venue" id={venue.id} />
+          </View>
         </View>
       </HeroScroll>
     </View>
@@ -276,6 +293,9 @@ function ComingUpRow({ party }: { party: Party }) {
 }
 
 const styles = StyleSheet.create({
+  report: {
+    marginTop: spacing.xl,
+  },
   root: {
     flex: 1,
     backgroundColor: colors.bg,

@@ -41,7 +41,8 @@ type ApiResponse = Pick<Response, 'ok' | 'status' | 'text'>;
 
 export interface ApiDeps {
   baseUrl: string;
-  fetch: (url: string, init: RequestInit) => Promise<ApiResponse>;
+  /** `timeoutMs`, when given, is how long to wait for an answer before giving up (counted as offline). */
+  fetch: (url: string, init: RequestInit, timeoutMs?: number) => Promise<ApiResponse>;
   /** A token that is safe to send now, or null when there is no session. */
   getAccessToken: () => Promise<string | null>;
   /** Renews the session after the server refused a token. */
@@ -60,6 +61,20 @@ export interface RequestOptions {
    * when there is a session; with no session, or one that cannot be renewed, the request goes on without it.
    */
   auth?: boolean | 'optional';
+  /**
+   * How long to wait for the answer. Default: the client's usual timeout for JSON, `UPLOAD_TIMEOUT_MS`
+   * for a FormData body, since a photo on a weak signal takes far longer than 8 seconds.
+   */
+  timeoutMs?: number;
+}
+
+/** How long an upload (a FormData body) may take before it counts as offline. */
+export const UPLOAD_TIMEOUT_MS = 60_000;
+
+/** The timeout to pass to `fetch` for these options, or undefined for the client's default. */
+export function timeoutFor(options: Pick<RequestOptions, 'body' | 'timeoutMs'>): number | undefined {
+  if (options.timeoutMs !== undefined) return options.timeoutMs;
+  return isFormData(options.body) ? UPLOAD_TIMEOUT_MS : undefined;
 }
 
 const KIND_BY_STATUS: Record<number, ApiErrorKind> = {
@@ -112,7 +127,11 @@ export function createApi(deps: ApiDeps) {
     }
 
     try {
-      return await deps.fetch(`${deps.baseUrl}${path}`, { method: options.method ?? 'GET', headers, body });
+      const init: RequestInit = { method: options.method ?? 'GET', headers, body };
+      const timeoutMs = timeoutFor(options);
+      return await (timeoutMs === undefined
+        ? deps.fetch(`${deps.baseUrl}${path}`, init)
+        : deps.fetch(`${deps.baseUrl}${path}`, init, timeoutMs));
     } catch {
       throw new ApiError('offline');
     }

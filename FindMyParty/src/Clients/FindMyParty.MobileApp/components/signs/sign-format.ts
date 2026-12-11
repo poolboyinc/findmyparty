@@ -1,12 +1,11 @@
 // What the sign screens say about formats, spots, prices and bookings (S-20 and the admin's review).
 // Pure: no React, no `@/` imports (tested in services/__tests__/signFormat.test.mjs).
 
+import { cityDateKey, cityNightParts } from '../../services/cityTime.ts';
 import type { SignBooking, SignFormat, SignFormatInfo, SignSpot, SignWeek } from '../../types/api.ts';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
-/** A night runs until 06:00: a party at 01:00 on Saturday belongs to Friday night. */
-const NIGHT_ENDS_HOUR = 6;
 
 /** "€40", "€7.50"; "Free" for nothing. */
 export function euros(amount: number): string {
@@ -65,25 +64,23 @@ export function spotLabel(spot: Pick<SignSpot, 'number' | 'label'>): string {
   return `Spot ${spot.number}, ${spot.label}`;
 }
 
-/** The local date of a moment as "2026-11-13", in the phone's time. */
+/** The city's date of a moment as "2026-11-13", whatever zone the phone is in. */
 export function localDateKey(at: Date): string {
-  const m = at.getMonth() + 1;
-  const d = at.getDate();
-  return `${at.getFullYear()}-${m < 10 ? '0' : ''}${m}-${d < 10 ? '0' : ''}${d}`;
+  return cityDateKey(at);
 }
 
-/** The night a moment belongs to, as a date key: before 06:00 counts as the night before. */
+/** The night a moment belongs to, as a date key: before 06:00 in the city counts as the night before. */
 export function nightKey(at: Date): string {
-  return localDateKey(new Date(at.getTime() - NIGHT_ENDS_HOUR * 3_600_000));
+  const night = cityNightParts(at);
+  return night ? `${night.year}-${night.month < 10 ? '0' : ''}${night.month}-${night.day < 10 ? '0' : ''}${night.day}` : '';
 }
 
 /** "tonight" when the party is on tonight's night, else its short day: "Fri 14". */
 export function nightWord(startsAt: string, now: Date): string {
-  const start = new Date(startsAt);
-  if (Number.isNaN(start.getTime())) return 'tonight';
-  if (nightKey(start) === nightKey(now)) return 'tonight';
-  const night = new Date(start.getTime() - NIGHT_ENDS_HOUR * 3_600_000);
-  return `${WEEKDAYS[night.getDay()]} ${night.getDate()}`;
+  const night = cityNightParts(startsAt);
+  if (!night) return 'tonight';
+  if (nightKey(new Date(startsAt)) === nightKey(now)) return 'tonight';
+  return `${WEEKDAYS[night.weekday]} ${night.day}`;
 }
 
 /**

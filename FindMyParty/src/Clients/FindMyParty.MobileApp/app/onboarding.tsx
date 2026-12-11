@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as AppleAuthentication from 'expo-apple-authentication';
+import * as Crypto from 'expo-crypto';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
@@ -21,10 +22,10 @@ import { springs, useReducedMotion } from '@/components/afterglow/motion';
 import { Display } from '@/components/afterglow/text';
 import { CityBackdrop } from '@/components/city/backdrop';
 import { Scrim, type ScrimStop } from '@/components/first-run/scrim';
-import { CookiesUrl, PrivacyUrl, TermsUrl } from '@/constants/legal';
+import { PrivacyUrl, TermsUrl } from '@/constants/legal';
 import { enterApp } from '@/hooks/useAuth';
 import { useHomeCity } from '@/hooks/useHomeCity';
-import { externalSignInDetailed } from '@/services/authActions';
+import { externalSignInDetailed, type AppleExtras } from '@/services/authActions';
 import { externalErrorText } from '@/services/authErrorText';
 import { colors, display, layout, radii, spacing, typography } from '@/theme';
 
@@ -106,7 +107,7 @@ export default function WelcomeScreen() {
   const signIn = async (
     provider: Provider,
     providerName: 'Apple' | 'Google',
-    getIdentity: () => Promise<{ idToken: string; name?: string } | null>,
+    getIdentity: () => Promise<({ idToken: string; name?: string } & AppleExtras) | null>,
   ) => {
     if (busy) return;
     setBusy(provider);
@@ -114,7 +115,10 @@ export default function WelcomeScreen() {
     try {
       const identity = await getIdentity();
       if (!identity) return;
-      await externalSignInDetailed(provider, identity.idToken, identity.name);
+      await externalSignInDetailed(provider, identity.idToken, identity.name, {
+        authorizationCode: identity.authorizationCode,
+        nonce: identity.nonce,
+      });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       // The server does not say whether this made a new account; first run shows when this phone has not had it.
       await enterApp();
@@ -129,15 +133,19 @@ export default function WelcomeScreen() {
 
   const handleApple = () =>
     signIn('apple', 'Apple', async () => {
+      // Apple puts the SHA-256 of this nonce in the identity token; the server checks it against the raw one.
+      const nonce = Crypto.randomUUID();
+      const hashedNonce = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, nonce);
       const credential = await AppleAuthentication.signInAsync({
         requestedScopes: [
           AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
           AppleAuthentication.AppleAuthenticationScope.EMAIL,
         ],
+        nonce: hashedNonce,
       });
       if (!credential.identityToken) throw new Error('Apple returned no identity token.');
       const name = [credential.fullName?.givenName, credential.fullName?.familyName].filter(Boolean).join(' ') || undefined;
-      return { idToken: credential.identityToken, name };
+      return { idToken: credential.identityToken, name, authorizationCode: credential.authorizationCode ?? undefined, nonce };
     });
 
   const handleGoogle = () =>
@@ -145,6 +153,12 @@ export default function WelcomeScreen() {
       const idToken = await getGoogleIdToken();
       return idToken ? { idToken } : null;
     });
+
+  /** Into the app without an account: back to where "Sign in" was tapped, or the map on a first launch. */
+  const lookAround = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)');
+  };
 
   // Smaller phones get a smaller mark so the city still shows between the name and the buttons.
   const markHeight = Math.min(MARK_HEIGHT, height * 0.2);
@@ -241,20 +255,28 @@ export default function WelcomeScreen() {
             </Pressable>
           </View>
 
+          <Pressable
+            onPress={lookAround}
+            disabled={busy !== null}
+            hitSlop={layout.hitSlop}
+            style={styles.lookAround}
+            accessibilityRole="button"
+            accessibilityLabel="Look around first"
+            accessibilityHint="Opens the map without an account"
+          >
+            {({ pressed }) => <Text style={[styles.lookAroundText, pressed && styles.lookAroundPressed]}>Look around first</Text>}
+          </Pressable>
+
           <Text style={styles.legal}>
-            {'By continuing you accept our '}
-            <Text style={styles.legalLink} accessibilityRole="link" onPress={() => WebBrowser.openBrowserAsync(TermsUrl)}>
-              Terms and conditions
-            </Text>
-            {', '}
-            <Text style={styles.legalLink} accessibilityRole="link" onPress={() => WebBrowser.openBrowserAsync(PrivacyUrl)}>
-              Privacy policy
+            {'By continuing you agree to the '}
+            <Text style={styles.legalLink} accessibilityRole="link" onPress={() => void WebBrowser.openBrowserAsync(TermsUrl)}>
+              Terms
             </Text>
             {' and '}
-            <Text style={styles.legalLink} accessibilityRole="link" onPress={() => WebBrowser.openBrowserAsync(CookiesUrl)}>
-              Cookies policy
+            <Text style={styles.legalLink} accessibilityRole="link" onPress={() => void WebBrowser.openBrowserAsync(PrivacyUrl)}>
+              Privacy Policy
             </Text>
-            .
+            , and confirm you are 18 or older.
           </Text>
         </View>
       </ScrollView>
@@ -357,6 +379,19 @@ const styles = StyleSheet.create({
   hostText: {
     ...typography.subheadline,
     color: colors.labelTertiary,
+  },
+  lookAround: {
+    alignSelf: 'center',
+    minHeight: layout.minTouchTarget,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.base,
+  },
+  lookAroundText: {
+    ...typography.subheadline,
+    color: colors.labelTertiary,
+  },
+  lookAroundPressed: {
+    color: colors.labelSecondary,
   },
   legal: {
     ...typography.caption2,

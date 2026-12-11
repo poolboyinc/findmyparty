@@ -50,9 +50,10 @@ export default function TabLayout() {
       tabBar={(props) => <AfterglowTabBar {...props} iconMap={TAB_ICONS} primaryRoute="pass" />}
       screenOptions={{
         headerShown: false,
-        // `shift`, not `fade`: fade accumulated opacity-state corruption over many tab
-        // switches in @react-navigation/bottom-tabs v7 (confirmed on device earlier).
-        animation: 'shift',
+        // No transition, as on iOS. `fade` and `shift` both animate the scene's opacity on the
+        // native driver (bottom-tabs forShift = forFade + translateX); an interrupted switch
+        // could leave a tab at opacity 0 — a black screen until you came back to it.
+        animation: 'none',
         // react-native-screens v4 intermittently drops a frozen tab's render buffer;
         // keeping tabs unfrozen avoids a black screen on return.
         freezeOnBlur: false,

@@ -3,6 +3,7 @@ import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native
 import { useFocusEffect } from '@react-navigation/native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SignInWall } from '@/components/account/sign-in-wall';
 import { PressableScale } from '@/components/afterglow/motion';
 import { Empty, Failed, Loading } from '@/components/afterglow/state';
 import { Display } from '@/components/afterglow/text';
@@ -15,13 +16,22 @@ import { PrimaryButton } from '@/components/ui/primary-button';
 import { routes } from '@/constants/routes';
 import { useGlow, usePerks } from '@/hooks/queries';
 import { useHomeCity } from '@/hooks/useHomeCity';
+import { useSignedIn } from '@/hooks/useSignedIn';
 import { ApiError } from '@/services/api';
 import { formatGlow } from '@/services/glow';
 import { colors, layout, radii, spacing, typography } from '@/theme';
 import type { GlowNight, GlowSummary } from '@/types/api';
 
-/** The Glow tab (S-17): where the guest stands, the perks that gives them, and the nights that earned it. All from the server. */
+/** Signed out, this screen says what it holds and offers sign in; nothing here asks the server for the account. */
 export default function GlowTab() {
+  const signedIn = useSignedIn();
+  if (signedIn === null) return <View style={signedOutStyles.holding} />;
+  if (!signedIn) return <SignInWall kind="glow" />;
+  return <GlowTabSigned />;
+}
+
+/** The Glow tab (S-17): where the guest stands, the perks that gives them, and the nights that earned it. All from the server. */
+function GlowTabSigned() {
   const insets = useSafeAreaInsets();
   const { slug, city } = useHomeCity();
   const glow = useGlow();
@@ -317,5 +327,12 @@ const styles = StyleSheet.create({
   signedOutText: {
     ...typography.body,
     color: colors.labelSecondary,
+  },
+});
+
+const signedOutStyles = StyleSheet.create({
+  holding: {
+    flex: 1,
+    backgroundColor: colors.bg,
   },
 });

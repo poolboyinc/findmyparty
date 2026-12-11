@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import {
+  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -16,7 +17,9 @@ import * as Haptics from 'expo-haptics';
 import { HostHeader } from '@/components/host/host-header';
 import { AuthField } from '@/components/ui/auth-field';
 import { PrimaryButton } from '@/components/ui/primary-button';
-import { authService } from '@/services/authService';
+import { loginDetailed } from '@/services/authActions';
+import { loginErrorText } from '@/services/authErrorText';
+import { authService, doorScansWaiting } from '@/services/authService';
 import { queryClient } from '@/services/queryClient';
 import { colors, layout, radii, spacing, typography, weights } from '@/theme';
 
@@ -50,11 +53,29 @@ export default function AdminLoginScreen() {
     setFormError(null);
     setRoleNotice(null);
     if (!formValid) return;
+    // Scans an earlier door login made offline and never sent are replaced by this account's queue. Say so first.
+    const waiting = await doorScansWaiting();
+    if (waiting > 0) {
+      const goOn = await new Promise<boolean>((resolve) =>
+        Alert.alert(
+          `${waiting === 1 ? '1 offline scan' : `${waiting} offline scans`} not sent yet`,
+          'They belong to the last door login on this phone. Signing in with another account deletes them. Sign in with that login and wait for signal to send them.',
+          [
+            { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+            { text: 'Sign in anyway', style: 'destructive', onPress: () => resolve(true) },
+          ],
+          { cancelable: true, onDismiss: () => resolve(false) },
+        ),
+      );
+      if (!goOn) return;
+    }
     setLoading(true);
     try {
-      const success = await authService.login(email.trim(), password);
-      if (!success) {
-        setFormError('Could not sign in. Check your email or username and password.');
+      try {
+        await loginDetailed(email.trim(), password);
+      } catch (error) {
+        // A wrong password says so; a locked account, too many tries, no signal or a server fault keep their own sentence.
+        setFormError(loginErrorText(error));
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
         return;
       }
