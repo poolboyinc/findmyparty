@@ -55,8 +55,12 @@ public class DemoSeeder(AppDbContext db, UserManager<ApplicationUser> users, IEn
     /// <summary>A fixed id per demo venue, so restarts find the same rows.</summary>
     internal static Guid VenueIdFor(string slug) => new(MD5.HashData(Encoding.UTF8.GetBytes("findmyparty-demo-venue:" + slug)));
 
-    /// <summary>Creates what is missing and keeps one running party per demo venue. Safe to call again and again.</summary>
-    public async Task EnsureAsync(string? ownerEmail = null, CancellationToken ct = default)
+    /// <summary>
+    /// Creates what is missing and keeps one running party per demo venue. Safe to call again and again.
+    /// `grantOwnerRoles` gives the owner Admin and Host: at start-up only, never from the half-hourly refresh,
+    /// so a role taken away by hand stays away until the next restart.
+    /// </summary>
+    public async Task EnsureAsync(string? ownerEmail = null, CancellationToken ct = default, bool grantOwnerRoles = true)
     {
         var now = time.GetUtcNow().UtcDateTime;
         var guests = await EnsureGuestsAsync(ct);
@@ -75,7 +79,7 @@ public class DemoSeeder(AppDbContext db, UserManager<ApplicationUser> users, IEn
                 await AddUpcomingPartiesAsync(v, venueId, hostId, now, ct);
         }
 
-        var ownerId = string.IsNullOrWhiteSpace(ownerEmail) ? null : await MakeOwnerAsync(ownerEmail, ct);
+        var ownerId = string.IsNullOrWhiteSpace(ownerEmail) ? null : await MakeOwnerAsync(ownerEmail, grantOwnerRoles, ct);
 
         // Each feature's part, lowest Order first. Every one starts with a clean context and reads what it needs itself.
         var demo = await ContextAsync(now, guests, ownerId, ct);
@@ -253,7 +257,7 @@ public class DemoSeeder(AppDbContext db, UserManager<ApplicationUser> users, IEn
     /// The owner becomes Admin and Host, and takes over the first demo venue so they can try the host side.
     /// Returns the owner's id, or null while that account does not exist.
     /// </summary>
-    private async Task<Guid?> MakeOwnerAsync(string email, CancellationToken ct)
+    private async Task<Guid?> MakeOwnerAsync(string email, bool grantRoles, CancellationToken ct)
     {
         var owner = await users.FindByEmailAsync(email);
         if (owner is null)
@@ -262,9 +266,13 @@ public class DemoSeeder(AppDbContext db, UserManager<ApplicationUser> users, IEn
             return null;
         }
 
-        foreach (var role in new[] { Roles.Admin, Roles.Host })
-            if (!await users.IsInRoleAsync(owner, role))
-                await users.AddToRoleAsync(owner, role);
+        if (grantRoles)
+            foreach (var role in new[] { Roles.Admin, Roles.Host })
+                if (!await users.IsInRoleAsync(owner, role))
+                {
+                    await users.AddToRoleAsync(owner, role);
+                    logger.LogWarning("Granted {Role} to {UserId} from Seed:OwnerEmail", role, owner.Id);
+                }
 
         var ownerId = Guid.Parse(owner.Id);
         if (await db.VenueProfiles.AnyAsync(p => p.UserId == owner.Id, ct)) return ownerId;
@@ -290,7 +298,7 @@ public class DemoRefresher(IServiceScopeFactory scopes, IConfiguration config, I
             try
             {
                 using var scope = scopes.CreateScope();
-                await scope.ServiceProvider.GetRequiredService<DemoSeeder>().EnsureAsync(config["Seed:OwnerEmail"], stoppingToken);
+                await scope.ServiceProvider.GetRequiredService<DemoSeeder>().EnsureAsync(config["Seed:OwnerEmail"], stoppingToken, grantOwnerRoles: false);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {

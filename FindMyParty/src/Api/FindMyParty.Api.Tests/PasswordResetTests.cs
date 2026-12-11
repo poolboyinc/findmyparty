@@ -56,6 +56,19 @@ public class PasswordResetTests(TestApp app)
     }
 
     [Fact]
+    public async Task A_reset_sets_the_password_but_does_not_lift_a_ban()
+    {
+        var user = await app.UserAsync();
+        var token = await TokenFromMailAsync(user.Email);
+        await app.EditUserAsync(user.Id, u => { u.LockoutEnabled = true; u.LockoutEnd = FindMyParty.Api.Friends.ReportService.Banned; });
+
+        Assert.Equal(HttpStatusCode.NoContent, (await ResetAsync(token)).StatusCode);
+
+        Assert.Equal(FindMyParty.Api.Friends.ReportService.Banned, (await app.ReadUserAsync(user.Id)).LockoutEnd);
+        Assert.Equal(HttpStatusCode.Forbidden, (await LoginAsync(user.Email, NewPassword)).StatusCode);
+    }
+
+    [Fact]
     public async Task An_unknown_email_answers_the_same_and_sends_nothing()
     {
         var email = $"{Guid.NewGuid():N}@example.test";

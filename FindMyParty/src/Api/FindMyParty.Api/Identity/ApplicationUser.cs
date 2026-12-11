@@ -39,4 +39,6 @@ public class ApplicationUser : IdentityUser
 
     /// <summary>Id of the user who invited them.</summary>
     public string? ReferredByUserId { get; set; }
+    /// <summary>When whoever invited them was paid for their first night. Claimed once, in the database (GlowService).</summary>
+    public DateTime? ReferralPaidAt { get; set; }
 }

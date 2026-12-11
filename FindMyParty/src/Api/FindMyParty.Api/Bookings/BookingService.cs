@@ -15,6 +15,16 @@ public class BookingService(
 {
     /// <summary>Guests on one booking. One request can no longer take a whole venue.</summary>
     public const int MaxTicketsPerBooking = 6;
+    /// <summary>Spots one account may hold on one party across all its active bookings.</summary>
+    public const int MaxTicketsPerParty = 6;
+
+    public static ApiException TicketLimit() =>
+        ApiException.Conflict($"You can hold up to {MaxTicketsPerParty} spots for one party.", "ticket_limit");
+
+    /// <summary>Spots this account holds on this party in active (pending or confirmed) bookings.</summary>
+    private Task<int> HeldByAsync(Guid userId, Guid partyId, CancellationToken ct) =>
+        db.Bookings.Where(b => b.UserId == userId && b.PartyId == partyId && (b.Status == BookingStatus.Pending || b.Status == BookingStatus.Confirmed))
+            .SumAsync(b => b.TicketCount, ct);
 
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
@@ -70,6 +80,7 @@ public class BookingService(
         var party = await PartyAsync(partyId, ct) ?? throw ApiException.NotFound("Party");
         CheckBookable(party, now);
         if (party.TicketsSold + ticketCount > party.Capacity) throw ApiException.Conflict("Not enough spots left.", "sold_out");
+        if (await HeldByAsync(userId, partyId, ct) + ticketCount > MaxTicketsPerParty) throw TicketLimit();
 
         var priced = await PriceAsync(userId, partyId, ticketCount, "", party, now, ct);
         return new BookingQuote(
@@ -113,6 +124,14 @@ public class BookingService(
             var party = await PartyAsync(partyId, ct) ?? throw ApiException.NotFound("Party");
             CheckBookable(party, now);
             throw ApiException.Conflict("Not enough spots left.", "sold_out");
+        }
+
+        // The update above holds the party's row locked until we commit, so this account's bookings on it are counted one
+        // request at a time: two bookings at once cannot both slip under the limit.
+        if (await HeldByAsync(userId, partyId, ct) + ticketCount > MaxTicketsPerParty)
+        {
+            await tx.RollbackAsync(ct);
+            throw TicketLimit();
         }
 
         db.Bookings.Add(booking);

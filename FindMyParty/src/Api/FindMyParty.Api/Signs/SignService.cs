@@ -6,6 +6,7 @@ using FindMyParty.Api.Common;
 using FindMyParty.Api.Data;
 using FindMyParty.Api.Identity;
 using FindMyParty.Api.Parties;
+using FindMyParty.Api.Storage;
 using Microsoft.EntityFrameworkCore;
 
 namespace FindMyParty.Api.Signs;
@@ -23,9 +24,12 @@ public class NoSignPerkCosts : ISignPerkCosts
 }
 
 /// <summary>Booking signs (hosts and the admin), reviewing them, the spots they go on, and what the map shows.</summary>
-public class SignService(AppDbContext db, SignSettings settings, ISignPerkCosts perkCosts, INotifier notifier, TimeProvider time)
+public class SignService(AppDbContext db, SignSettings settings, ISignPerkCosts perkCosts, INotifier notifier, TimeProvider time, IImageStorage images)
 {
     private DateTime Now => time.GetUtcNow().UtcDateTime;
+
+    /// <summary>Where a host's uploaded sign artwork is stored: "signs/{userId:N}/".</summary>
+    public static string ArtworkPrefix(Guid userId) => $"signs/{userId:N}/";
 
     private static ApiException SignInvalid(string title = "Up to 24 characters on two lines.") =>
         ApiException.Invalid(title, "sign_invalid");
@@ -181,7 +185,8 @@ public class SignService(AppDbContext db, SignSettings settings, ISignPerkCosts 
         var ink = SignRules.CleanColor(input.Ink);
         if (top is null || bottom is null || ink is null) throw SignInvalid("Colours are six hex digits, like #ff7a18.");
         var artwork = string.IsNullOrWhiteSpace(input.ArtworkUrl) ? null : input.ArtworkUrl.Trim();
-        if (artwork is not null && (artwork.Length > 2000 || !Uri.TryCreate(artwork, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")))
+        // Only a picture uploaded through POST /api/hosts/signs/artwork: by this host, or any uploaded sign art for the admin.
+        if (artwork is not null && (artwork.Length > 2000 || !images.IsOwn(artwork, admin ? "signs/" : ArtworkPrefix(bookedBy))))
             throw SignInvalid("Artwork is a web address of an uploaded image.");
 
         var now = Now;

@@ -70,6 +70,7 @@ public class FriendsController(FriendService friends, PresenceService presence, 
         return await presence.LayerAsync(me, city!, ct);
     }
 
+    /// <summary>Any account, friend or not. 204.</summary>
     [HttpPost("api/users/{id:guid}/report")]
     public async Task<IActionResult> Report(Guid id, [FromBody] ReportInput input, CancellationToken ct)
     {
@@ -77,6 +78,7 @@ public class FriendsController(FriendService friends, PresenceService presence, 
         return NoContent();
     }
 
+    /// <summary>Any account, friend or not: ends a friendship or request between the two and hides each from the other. 204.</summary>
     [HttpPut("api/users/{id:guid}/block")]
     public async Task<IActionResult> Block(Guid id, CancellationToken ct)
     {
@@ -92,7 +94,20 @@ public class FriendsController(FriendService friends, PresenceService presence, 
     }
 }
 
-/// <summary>The platform admin's side of reports.</summary>
+/// <summary>Reporting a party, a venue or a sign. 204.</summary>
+[ApiController]
+[Authorize]
+public class ContentReportsController(ReportService reports) : ControllerBase
+{
+    [HttpPost("api/reports/content")]
+    public async Task<IActionResult> Report([FromBody] ContentReportInput input, CancellationToken ct)
+    {
+        await reports.ReportContentAsync(User.UserId(), input, ct);
+        return NoContent();
+    }
+}
+
+/// <summary>The platform admin's side of reports: people and content in one list.</summary>
 [ApiController]
 [Authorize(Roles = Roles.Admin)]
 [Route("api/admin/reports")]

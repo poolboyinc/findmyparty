@@ -81,7 +81,7 @@ public class AuthTests(TestApp app)
     // ── guessing passwords ──
 
     [Fact]
-    public async Task Five_wrong_passwords_lock_the_account_for_a_while()
+    public async Task Five_wrong_passwords_lock_the_account_for_a_while_without_saying_so()
     {
         var user = await app.UserAsync();
         var client = app.CreateClient();
@@ -89,8 +89,15 @@ public class AuthTests(TestApp app)
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/auth/login", new { email = user.Email, password = "wrong-" + i })).StatusCode);
 
         var withRightPassword = await client.PostAsJsonAsync("/api/auth/login", new { email = user.Email, password = Actor.DefaultPassword });
+        var unknown = await client.PostAsJsonAsync("/api/auth/login", new { email = $"nobody-{Guid.NewGuid():N}@example.test", password = Actor.DefaultPassword });
 
-        Assert.Equal(HttpStatusCode.TooManyRequests, withRightPassword.StatusCode);
+        // Locked, unknown and wrong all answer the same.
+        Assert.Equal(HttpStatusCode.Unauthorized, withRightPassword.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, unknown.StatusCode);
+        static async Task<string?> Title(HttpResponseMessage r) =>
+            (await r.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).TryGetProperty("title", out var t) ? t.GetString() : null;
+        Assert.Equal(await Title(unknown), await Title(withRightPassword));
+        Assert.True(await app.WithDb(db => db.Users.Where(u => u.Id == user.Id.ToString()).Select(u => u.LockoutEnd).SingleAsync()) > DateTimeOffset.UtcNow);
     }
 
     [Fact]
@@ -127,15 +134,23 @@ public class AuthTests(TestApp app)
     }
 
     [Fact]
-    public async Task Social_sign_in_does_not_hand_over_an_account_someone_else_registered_with_that_email()
+    public async Task Social_sign_in_takes_back_an_unconfirmed_password_account_registered_with_that_email()
     {
-        // An attacker registers the victim's address with a password before the victim ever signs up.
+        // Someone registers the owner's address with a password before the owner ever signs up.
         var squatter = await app.UserAsync(email: $"victim-{Guid.NewGuid():N}@example.test");
-        app.ExternalAuth.Tokens["g-victim"] = new ExternalIdentity(squatter.Email, "g-" + Guid.NewGuid(), "Victim", EmailVerified: true);
+        var token = "g-victim-" + Guid.NewGuid();
+        app.ExternalAuth.Tokens[token] = new ExternalIdentity(squatter.Email, "g-" + Guid.NewGuid(), "Victim", EmailVerified: true);
 
-        var response = await app.CreateClient().PostAsJsonAsync("/api/auth/external", new { provider = "google", idToken = "g-victim" });
+        var response = await app.CreateClient().PostAsJsonAsync("/api/auth/external", new { provider = "google", idToken = token });
 
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        // The owner (who just proved the address) gets the account; the squatter's password and sessions stop working.
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var tokens = (await response.Content.ReadFromJsonAsync<LoginResponse>())!;
+        Assert.Equal(squatter.Id.ToString(), new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(tokens.AccessToken).Subject);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await app.CreateClient().PostAsJsonAsync("/api/auth/login", new { email = squatter.Email, password = Actor.DefaultPassword })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Refresh(new { refreshToken = squatter.Tokens.RefreshToken })).StatusCode);
+        Assert.True(await app.WithDb(db => db.Users.Where(u => u.Id == squatter.Id.ToString()).Select(u => u.EmailConfirmed).SingleAsync()));
     }
 
     [Fact]

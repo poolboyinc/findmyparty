@@ -27,12 +27,13 @@ public class People(AppDbContext db, TimeProvider time)
     /// </summary>
     public IQueryable<ApplicationUser> Findable()
     {
-        var now = time.GetUtcNow();
+        // Only a ban hides someone; a few wrong passwords (a lockout of minutes) must not.
+        var banLine = time.GetUtcNow().AddYears(10);
         var doorRole = db.Roles.Where(r => r.Name == Roles.Door).Select(r => r.Id);
         return db.Users.Where(u =>
             !db.UserRoles.Any(ur => ur.UserId == u.Id && doorRole.Contains(ur.RoleId))
             && !(u.NormalizedEmail != null && u.NormalizedEmail.EndsWith(DemoDomain) && !u.NormalizedEmail.StartsWith(DemoGuestPrefix))
-            && (u.LockoutEnd == null || u.LockoutEnd <= now));
+            && (u.LockoutEnd == null || u.LockoutEnd <= banLine));
     }
 
     /// <summary>The people on either side of a block with this user.</summary>

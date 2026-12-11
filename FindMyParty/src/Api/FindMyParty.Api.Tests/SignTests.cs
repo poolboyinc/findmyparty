@@ -516,7 +516,7 @@ public class SignTests(TestApp app)
     public async Task Artwork_uploads_when_storage_is_on_and_says_storage_off_when_it_is_not()
     {
         var (host, _) = await app.HostInAsync();
-        byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 1, 2, 3];
+        var png = TestImages.Png();
         MultipartFormDataContent Form()
         {
             var form = new MultipartFormDataContent();

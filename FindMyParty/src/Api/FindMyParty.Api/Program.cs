@@ -16,6 +16,29 @@ using Microsoft.IdentityModel.Tokens;
 var builder = WebApplication.CreateBuilder(args);
 var config = builder.Configuration;
 
+// Production logs are one JSON object per line, so the host's log search can read the fields.
+if (builder.Environment.IsProduction())
+{
+    builder.Logging.ClearProviders();
+    builder.Logging.AddJsonConsole(o => o.UseUtcTimestamp = true);
+}
+
+// Crash and error reports go to Sentry only when Sentry__Dsn is set; without it nothing is sent anywhere.
+if (config["Sentry:Dsn"] is { Length: > 0 } sentryDsn)
+{
+    builder.WebHost.UseSentry(o =>
+    {
+        o.Dsn = sentryDsn;
+        o.Environment = builder.Environment.EnvironmentName;
+        o.SendDefaultPii = false; // no addresses, cookies or request bodies
+        o.MaxRequestBodySize = Sentry.Extensibility.RequestSize.None;
+        o.TracesSampleRate = config.GetValue("Sentry:TracesSampleRate", 0.0);
+    });
+}
+
+// Links in mails and share pages must point at our own address, never at whatever Host a request claims.
+Links.RequireBaseUrl(config, builder.Environment);
+
 builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(config.GetConnectionString("DefaultConnection")));
 
 builder.Services
@@ -61,6 +84,10 @@ builder.Services.AddScoped<PartyReader>();
 builder.Services.AddScoped<DemoSeeder>();
 if (config.GetValue<bool>("Seed:Demo")) builder.Services.AddHostedService<DemoRefresher>();
 builder.Services.AddSingleton<IExternalAuthService, ExternalAuthService>();
+builder.Services.AddSingleton<IAppleTokens, AppleTokens>();
+builder.Services.AddHttpClient(AppleTokens.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddSingleton<ProviderTokenCipher>();
+builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<IImageStorage, S3ImageStorage>();
 
 // Shared plumbing for features, then the features themselves. This file does not grow with them:
@@ -96,7 +123,9 @@ builder.Services.AddRateLimiter(o =>
 
     static string Address(HttpContext ctx) => ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
-    // Sign-in endpoints: per address, strict, to slow password guessing.
+    // Signing up, Google/Apple sign-in and password-reset mails: per address, strict. Logging in has its own limit
+    // per address and account (LoginThrottle); refreshing, signing out and deleting the account only the general one,
+    // so a venue's Wi-Fi or a carrier's shared address does not sign a whole room out.
     o.AddPolicy("auth", ctx => PerMinute(ctx, "auth:" + Address(ctx), "AuthPerMinute", 10));
 
     // Everything: per signed-in user, or per address when anonymous.
@@ -112,18 +141,29 @@ using (var scope = app.Services.CreateScope())
     // Tests build the schema straight from the model, so they need no migration. Everything else migrates.
     var appDb = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     if (app.Environment.IsEnvironment("Testing")) await appDb.Database.EnsureCreatedAsync();
-    else await DatabaseStart.PrepareAsync(appDb, config, app.Logger);
+    else await DatabaseStart.PrepareAsync(appDb, config, app.Logger, app.Environment);
     var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
     foreach (var role in Roles.All)
         if (!await roles.RoleExistsAsync(role))
             await roles.CreateAsync(new IdentityRole(role));
 
-    // Demo data, only when asked for: Seed__Demo=true (and optionally Seed__OwnerEmail).
+    // Demo data, only when asked for: Seed__Demo=true (and optionally Seed__OwnerEmail). The owner's roles are granted
+    // here, at start-up only. A fault in the demo data is logged and the API starts anyway: it must not crash-loop.
     if (config.GetValue<bool>("Seed:Demo"))
-        await scope.ServiceProvider.GetRequiredService<DemoSeeder>().EnsureAsync(config["Seed:OwnerEmail"]);
+    {
+        try
+        {
+            await scope.ServiceProvider.GetRequiredService<DemoSeeder>().EnsureAsync(config["Seed:OwnerEmail"], grantOwnerRoles: true);
+        }
+        catch (Exception e)
+        {
+            app.Logger.LogError(e, "Demo data could not be prepared at start-up; starting without it (the refresher tries again)");
+        }
+    }
 
     // Admins: register in the app, then set Bootstrap__AdminEmail to that address (several: separate them with
-    // commas) and restart. An address with no account yet is skipped and picked up at a later restart.
+    // commas) and restart. Granted at start-up only; an address with no account yet is picked up at a later restart.
+    // The email need not be confirmed: password accounts are not confirmed by mail.
     if (config["Bootstrap:AdminEmail"] is { Length: > 0 } adminEmails)
     {
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -137,6 +177,8 @@ using (var scope = app.Services.CreateScope())
         }
     }
 }
+
+if (config["Sentry:Dsn"] is { Length: > 0 }) app.Logger.LogInformation("Error reports go to Sentry");
 
 app.UseForwardedHeaders();
 app.UseExceptionHandler();

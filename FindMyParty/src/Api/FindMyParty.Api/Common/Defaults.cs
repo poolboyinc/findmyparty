@@ -3,6 +3,18 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FindMyParty.Api.Common;
 
+/// <summary>What logs may say about a person's address: enough to tell two apart, not enough to write to them.</summary>
+public static class Mask
+{
+    /// <summary>"mila.peric@gmail.com" → "m***@gmail.com".</summary>
+    public static string Email(string? address)
+    {
+        if (string.IsNullOrWhiteSpace(address)) return "";
+        var at = address.LastIndexOf('@');
+        return at <= 0 ? "***" : $"{address[0]}***{address[at..]}";
+    }
+}
+
 /// <summary>Push is not set up: nothing is sent.</summary>
 public class NullNotifier : INotifier
 {
@@ -14,7 +26,7 @@ public class LogEmailSender(ILogger<LogEmailSender> logger, IHostEnvironment env
 {
     public Task SendAsync(string to, string subject, string html, string text, CancellationToken ct = default)
     {
-        logger.LogInformation("would send '{Subject}' to {Address}", subject, to);
+        logger.LogInformation("would send '{Subject}' to {Address}", subject, Mask.Email(to));
         if (environment.IsDevelopment()) logger.LogInformation("{Text}", text);
         return Task.CompletedTask;
     }

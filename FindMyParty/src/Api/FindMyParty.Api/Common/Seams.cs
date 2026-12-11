@@ -12,9 +12,12 @@ public interface IPartyDetailEnricher { Task EnrichAsync(PartyDetailResponse par
 public interface IVenueEnricher { Task EnrichAsync(IReadOnlyList<VenueSummary> venues, Guid? viewerId, CancellationToken ct); }
 public interface IVenueDetailEnricher { Task EnrichAsync(VenueResponse venue, Guid? viewerId, CancellationToken ct); }
 
-/// <summary>One scan at the door. `FirstForGuest` is true on the first scan that lets this guest's pass in.</summary>
+/// <summary>
+/// One scan at the door. `FirstForGuest` is true on the first scan that lets this guest's pass in. `ScannedByUserId`
+/// is the account that scanned (the host or a door login); null when unknown (demo data).
+/// </summary>
 public record CheckInEvent(Guid CheckInId, Guid BookingId, Guid PartyId, Guid? VenueId, Guid GuestUserId,
-                           int Admitted, DateTime At, bool FirstForGuest);
+                           int Admitted, DateTime At, bool FirstForGuest, Guid? ScannedByUserId = null);
 
 /// <summary>Called after the scan has committed. A listener that throws is logged and never fails the scan.</summary>
 public interface ICheckInListener { Task OnCheckedInAsync(CheckInEvent e, CancellationToken ct); }

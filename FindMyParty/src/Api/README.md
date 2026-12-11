@@ -25,17 +25,20 @@ or, with your own Postgres:
 | `Jwt__Key` | yes | Long random string (32+ characters). The service refuses to start without it, or with the development key outside development. |
 | `Google__ClientId` | for Google sign-in | iOS OAuth client id |
 | `Apple__BundleId` | for Apple sign-in | Defaults to `com.fmpglobalinc.findmyparty` |
+| `Apple__TeamId`, `Apple__KeyId`, `Apple__PrivateKey`, `Apple__ClientId` | for Apple token revocation | A Sign in with Apple key from the Apple developer account: team id, key id and the `.p8` file's contents (PEM; `\n` for newlines is fine). `ClientId` defaults to the bundle id. With them the API exchanges the app's authorization code at sign-in and revokes it when the account is deleted, as Apple requires; without them both steps are skipped (logged). The kept refresh token is encrypted with a key derived from `Jwt__Key`. |
+| `Sentry__Dsn` | no | Error reports go to Sentry when set (no personal data sent); nothing is sent without it. `Sentry__TracesSampleRate` (default 0) for performance traces. |
+| `Legal__ContactEmail`, `Legal__OperatorName` | recommended | The address and operator name on `/privacy`, `/terms` and `/support` (defaults `support@findmyparty.app`, `FindMyParty`). |
 | `Storage__ServiceUrl`, `Storage__AccessKey`, `Storage__SecretKey`, `Storage__Bucket`, `Storage__PublicBaseUrl` | for image uploads | Any S3-compatible bucket. Without them the API runs and image uploads answer 503. |
-| `Bootstrap__AdminEmail` | once | Register in the app first, set this to that email, restart: the account becomes Admin. Remove it afterwards. |
-| `RateLimits__AuthPerMinute`, `RateLimits__GeneralPerMinute` | no | Default 10 and 240 |
-| `Public__BaseUrl` | recommended | The API's public address, used in mails and share links (`/p`, `/v`, `/r`, `/g`, `/i`, `/reset`). Without it the request's own host is used. |
+| `Bootstrap__AdminEmail` | once | Register in the app first, set this to that email (several: comma-separated), restart: the account becomes Admin at start-up. Also where new reports are mailed when mail is set up. |
+| `RateLimits__AuthPerMinute`, `RateLimits__GeneralPerMinute` | no | Default 10 and 240. Sign-up, Google/Apple sign-in and reset mails: per address; login: per address and account; refresh and sign-out: only the general limit. |
+| `Public__BaseUrl` | yes in Production | The API's public address, used in mails and share links (`/p`, `/v`, `/r`, `/g`, `/i`, `/reset`). Production refuses to start without it; elsewhere the request's own host is used. |
 | `App__Scheme`, `Share__AppStoreUrl` | no | The app's URL scheme (default `findmypartymobileapp`) and an App Store link shown on share pages (hidden while empty). |
 | `Email__ApiKey`, `Email__From`, `Email__BaseUrl` | for mail | A Resend-compatible API (password reset). Without a key, mails are only written to the log. |
 | `Push__Enabled`, `Push__AccessToken` | no | Pushes go through Expo's push service (on by default; the access token only if Expo push security is switched on). |
 | `Bookings__DefaultHoldMinutes`, `Door__OfflineWindowMinutes` | no | Default 90 and 15 |
 | `Signs__FacadeWeekly`, `Signs__HologramWeekly`, `Signs__TonightSlot`, `Signs__TonightSlotsPerNight` | no | Sign prices in euros (40, 90, 15) and tonight slots per city (2) |
 | `Seed__Demo`, `Seed__OwnerEmail`, `Seed__OwnerHistory`, `Seed__DoorPassword` | demo only | Demo city; the owner's account runs Monkey and gets nights, Glow, friends and a recap; a password for the two demo door logins (`monkey-door1`, `monkey-door2`). |
-| `Database__ResetIfMismatched` | once, after a migration reset | If the database holds migrations this version does not know, the app refuses to start. With this set to `true` it drops every table and builds the database again. Remove it after that start. |
+| `Database__ResetIfMismatched` | never in Production | A database with newer migrations than this build (a rollback) starts as it is, with a warning. One made by a replaced line of migrations stops the start; outside Production, this set to `true` drops every table and builds it again. Production refuses the reset. |
 
 ### Images on Cloudflare R2
 
@@ -55,6 +58,10 @@ or, with your own Postgres:
    Bookings and gateway services, RabbitMQ and Redis.
 
 The database schema is created on first start. Data from the old three databases is not migrated.
+
+## Pages
+
+`/privacy`, `/terms` and `/support` are the legal pages App Store Connect links to (text in `Legal/LegalText.cs`, a draft to be reviewed with a lawyer).
 
 ## Database changes
 

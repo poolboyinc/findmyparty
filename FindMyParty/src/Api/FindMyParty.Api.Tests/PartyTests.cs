@@ -121,7 +121,7 @@ public class PartyTests(TestApp app)
 
     // ── images ──
 
-    private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1];
+    private static readonly byte[] Png = TestImages.Png();
 
     private static MultipartFormDataContent Upload(byte[] bytes, string fileName, string contentType)
     {
@@ -347,8 +347,8 @@ public class PartyTests(TestApp app)
     {
         var at = await app.HostAloneAsync(kind: "Club", area: "Stara Varoš");
         var party = await PublishedAsync(at, VenueTestHelpers.PartyInput(at, In(4), In(9), ageLimit: 18));
-        var guest = await app.UserAsync();
-        for (var i = 0; i < 4; i++) await guest.BookedAsync(party, tickets: 6);
+        // One account holds at most six spots on a party, so four guests book six each.
+        for (var i = 0; i < 4; i++) await (await app.UserAsync()).BookedAsync(party, tickets: 6);
 
         var before = await app.CreateClient().GetFromJsonAsync<JsonElement>($"/api/parties/{party}");
         await app.AdmitAsync(party, DateTime.UtcNow, 55);

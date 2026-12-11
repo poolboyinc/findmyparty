@@ -94,8 +94,9 @@ public class PasswordResetService(
 
         if (await users.HasPasswordAsync(user)) Check(await users.RemovePasswordAsync(user));
         Check(await users.AddPasswordAsync(user, password));
-        // Whoever forgot their password may also have locked the account guessing it.
-        Check(await users.SetLockoutEndDateAsync(user, null));
+        // Whoever forgot their password may also have locked the account guessing it. A ban is not lifted by a reset.
+        if (!Bans.IsBanned(user, time.GetUtcNow()))
+            Check(await users.SetLockoutEndDateAsync(user, null));
         Check(await users.ResetAccessFailedCountAsync(user));
 
         await db.RefreshTokens.Where(t => t.UserId == user.Id && t.RevokedAt == null)

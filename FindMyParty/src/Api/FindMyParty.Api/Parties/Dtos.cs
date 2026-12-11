@@ -3,7 +3,10 @@ using System.Text.Json.Serialization;
 
 namespace FindMyParty.Api.Parties;
 
-/// <summary>Body for creating and editing a party. "Featured" is not here on purpose: hosts cannot feature themselves.</summary>
+/// <summary>
+/// Body for creating and editing a party. "Featured" is not here on purpose: hosts cannot feature themselves. Nor is the
+/// image: it is set only by uploading one (POST /api/parties/{id}/image), so a party never shows a picture from elsewhere.
+/// </summary>
 public class PartyRequest : IValidatableObject
 {
     [Required, StringLength(200, MinimumLength = 1)] public string Title { get; set; } = null!;
@@ -14,7 +17,6 @@ public class PartyRequest : IValidatableObject
     public DateTime EndsAt { get; set; }
     [Range(-90, 90)] public double Latitude { get; set; }
     [Range(-180, 180)] public double Longitude { get; set; }
-    [StringLength(2000)] public string? ImageUrl { get; set; }
     [StringLength(100)] public string? Genre { get; set; }
     [StringLength(100)] public string? PerformerName { get; set; }
     [StringLength(100)] public string? PerformerType { get; set; }

@@ -21,7 +21,7 @@ public class ResendEmailSender(IHttpClientFactory http, IConfiguration config, I
         var key = config["Email:ApiKey"];
         if (string.IsNullOrWhiteSpace(key))
         {
-            logger.LogInformation("would send '{Subject}' to {Address}", subject, to);
+            logger.LogInformation("would send '{Subject}' to {Address}", subject, Mask.Email(to));
             if (environment.IsDevelopment()) logger.LogInformation("{Text}", text);
             return;
         }

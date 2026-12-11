@@ -34,10 +34,14 @@ public record FriendsHere(int Count, List<string> Names, List<string> Initials);
 
 public record ReportPerson(Guid UserId, string Handle);
 public record ReportedPerson(Guid UserId, string Handle, string DisplayName, int OpenReports);
-public record AdminReport(Guid Id, string Reason, string? Note, DateTime CreatedAt, string Status, ReportPerson Reporter, ReportedPerson Reported);
+/// <summary>A report as the admin sees it. For content, `Kind` is party/venue/sign, `TargetId` and `TargetTitle` name it, and `Reported` is its owner.</summary>
+public record AdminReport(Guid Id, string Reason, string? Note, DateTime CreatedAt, string Status, ReportPerson Reporter, ReportedPerson Reported,
+    string Kind = UserReport.UserKind, Guid? TargetId = null, string? TargetTitle = null);
 
 public record FriendRequestInput(Guid UserId);
 public record PrivacyInput(bool? ShareWithFriends, bool? InvisibleTonight);
 public record PrivacyState(bool ShareWithFriends, DateTime? InvisibleUntil);
 public record ReportInput(string? Reason, string? Note);
 public record ResolveInput(string? Action);
+/// <summary>POST /api/reports/content: kind party|venue|sign, reason spam|offensive|misleading|other, note up to 500.</summary>
+public record ContentReportInput(string? Kind, Guid? TargetId, string? Reason, string? Note);

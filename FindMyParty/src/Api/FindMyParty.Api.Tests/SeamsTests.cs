@@ -758,7 +758,7 @@ public class SeamsTests(TestApp app)
         Assert.Contains("<meta property=\"og:description\" content=\"Fri 13 Nov, 23:00. &#x20AC;5 at the door.\">", html);
         Assert.Contains("<meta property=\"og:image\" content=\"https://api.test/og.png\">", html);
         Assert.Contains("href=\"findmypartymobileapp://party/3f2a\"", html);
-        Assert.Contains("window.location.replace(\"findmypartymobileapp://party/3f2a\")", html);
+        Assert.Contains("<script>location.replace(document.querySelector('a.open').href);</script>", html);
         Assert.DoesNotContain("Get FindMyParty", html); // no store address configured
         Assert.Equal("findmypartymobileapp://party/3f2a", page.AppUrl("/party/3f2a"));
     }

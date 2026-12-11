@@ -28,6 +28,7 @@ public class MeService(AppDbContext db, UserManager<ApplicationUser> users, Time
         {
             name = request.DisplayName.Trim();
             if (name.Length is 0 or > MaxNameLength) throw ApiException.Invalid("A name is 1 to 40 characters.", "name_invalid");
+            if (!NameFilter.IsAllowed(name)) throw NameFilter.NotAllowed();
         }
 
         string? city = null;

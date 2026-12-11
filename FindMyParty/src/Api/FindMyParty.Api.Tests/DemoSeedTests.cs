@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using FindMyParty.Api.Data;
+using FindMyParty.Api.Demo;
+using Microsoft.AspNetCore.Identity;
 using FindMyParty.Api.Identity;
 using FindMyParty.Api.Parties;
 using FindMyParty.Api.Venues;
@@ -99,6 +101,27 @@ public class DemoSeedTests(TestApp app)
         Assert.Equal("Monkey", venue!.VenueName);
         Assert.Equal(HttpStatusCode.OK, live.StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/users")).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_half_hourly_refresh_does_not_hand_the_owners_roles_back()
+    {
+        var database = NewDatabase();
+        var email = $"owner-{Guid.NewGuid():N}@example.test";
+        using (var first = Seeded(database))
+            (await first.CreateClient().PostAsJsonAsync("/api/auth/register", new { userName = "owner" + Guid.NewGuid().ToString("N")[..8], email, password = Actor.DefaultPassword })).EnsureSuccessStatusCode();
+        using var seeded = Seeded(database, ownerEmail: email);
+        seeded.CreateClient(); // starts it: the owner becomes Admin
+
+        using var scope = seeded.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var owner = (await users.FindByEmailAsync(email))!;
+        Assert.True(await users.IsInRoleAsync(owner, Roles.Admin));
+        await users.RemoveFromRoleAsync(owner, Roles.Admin);
+
+        await scope.ServiceProvider.GetRequiredService<DemoSeeder>().EnsureAsync(email, CancellationToken.None, grantOwnerRoles: false);
+
+        Assert.False(await users.IsInRoleAsync((await users.FindByEmailAsync(email))!, Roles.Admin));
     }
 
     [Fact]

@@ -66,11 +66,10 @@ public class Party
         Description = r.Description;
         Price = r.Price;
         Capacity = r.Capacity;
-        StartsAt = r.StartsAt;
-        EndsAt = r.EndsAt;
+        StartsAt = Utc(r.StartsAt);
+        EndsAt = Utc(r.EndsAt);
         Latitude = r.Latitude;
         Longitude = r.Longitude;
-        ImageUrl = r.ImageUrl;
         Genre = r.Genre;
         PerformerName = r.PerformerName;
         PerformerType = r.PerformerType;
@@ -97,7 +96,18 @@ public class Party
     /// <summary>Publishes without the "must start in the future" rule. For demo data, which needs parties that are already on.</summary>
     internal void PublishNow() => Status = PartyStatus.Published;
 
-    public void Cancel() => Status = PartyStatus.Cancelled;
+    /// <summary>Only a draft or a published party can be cancelled (PartyCancellation also checks it has not ended).</summary>
+    public void Cancel()
+    {
+        if (Status is not (PartyStatus.Draft or PartyStatus.Published)) throw new InvalidOperationException("Only a draft or published party can be cancelled.");
+        Status = PartyStatus.Cancelled;
+    }
     public void Delete() => IsDeleted = true;
+
+    /// <summary>
+    /// A time as the database keeps it (UTC). One sent with an offset arrives as Local and is converted; one without any
+    /// zone is taken as UTC, as Lineup does with set times.
+    /// </summary>
+    public static DateTime Utc(DateTime at) => at.Kind == DateTimeKind.Local ? at.ToUniversalTime() : DateTime.SpecifyKind(at, DateTimeKind.Utc);
     public void SetImageUrl(string? imageUrl) => ImageUrl = imageUrl;
 }

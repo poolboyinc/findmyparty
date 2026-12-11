@@ -109,18 +109,16 @@ public class HostsController(AppDbContext db, UserManager<ApplicationUser> userM
     [HttpPost("profile/image")]
     [Authorize(Roles = Roles.Host)]
     [RequestSizeLimit(10 * 1024 * 1024)]
-    public async Task<IActionResult> UploadImage(IFormFile file, CancellationToken ct)
+    public async Task<IActionResult> UploadImage(IFormFile? file, CancellationToken ct)
     {
         var userId = User.UserIdString();
         var profile = await db.VenueProfiles.FirstOrDefaultAsync(v => v.UserId == userId, ct);
         if (profile is null) return NotFound("Venue profile not found. Contact FindMyParty support.");
         if (!images.IsConfigured) throw PartiesController.StorageOff();
 
-        await using var stream = file.OpenReadStream();
-        var kind = await ImageSniffer.DetectAsync(stream, ct);
-        if (kind is null) return BadRequest("Only JPEG, PNG and WebP images are allowed.");
-
-        var imageUrl = await images.UploadAsync(stream, $"venues/{profile.Id}/{Guid.NewGuid():N}{kind.Extension}", kind.ContentType, ct);
+        var (content, kind) = await ImageCleaner.ReadAsync(file, ct);
+        await using var _ = content;
+        var imageUrl = await images.UploadAsync(content, $"venues/{profile.Id}/{Guid.NewGuid():N}{kind.Extension}", kind.ContentType, ct);
         profile.ImageUrl = imageUrl;
         await db.SaveChangesAsync(ct);
         return Ok(new { imageUrl });

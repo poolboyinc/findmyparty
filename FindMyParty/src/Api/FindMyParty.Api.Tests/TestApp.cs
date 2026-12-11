@@ -211,15 +211,20 @@ public record Actor(HttpClient Http, Guid Id, string Email, LoginResponse Tokens
 
 public class FakeImageStorage : IImageStorage
 {
+    public const string BaseUrl = "https://images.test";
     public bool IsConfigured { get; set; } = true;
+    public string? PublicBaseUrl => IsConfigured ? BaseUrl : null;
     public List<(string Key, string ContentType, long Bytes)> Uploads { get; } = [];
+    /// <summary>The bytes last stored under each key.</summary>
+    public ConcurrentDictionary<string, byte[]> Stored { get; } = new();
 
     public async Task<string> UploadAsync(Stream content, string key, string contentType, CancellationToken ct = default)
     {
         using var copy = new MemoryStream();
         await content.CopyToAsync(copy, ct);
         Uploads.Add((key, contentType, copy.Length));
-        return $"https://images.test/{key}";
+        Stored[key] = copy.ToArray();
+        return $"{BaseUrl}/{key}";
     }
 }
 
@@ -313,8 +318,14 @@ public class FakeExternalAuth : IExternalAuthService
     /// <summary>idToken → identity. Unknown tokens are rejected, like a bad signature.</summary>
     public Dictionary<string, ExternalIdentity> Tokens { get; } = [];
 
-    public Task<ExternalIdentity> ValidateAsync(string provider, string idToken) =>
-        Tokens.TryGetValue(idToken, out var identity) ? Task.FromResult(identity) : throw new InvalidOperationException("bad token");
+    /// <summary>The nonce each token was checked with, last call wins.</summary>
+    public ConcurrentDictionary<string, string?> Nonces { get; } = new();
+
+    public Task<ExternalIdentity> ValidateAsync(string provider, string idToken, string? nonce = null)
+    {
+        Nonces[idToken] = nonce;
+        return Tokens.TryGetValue(idToken, out var identity) ? Task.FromResult(identity) : throw new ExternalTokenException("bad token");
+    }
 }
 
 [CollectionDefinition("api")]

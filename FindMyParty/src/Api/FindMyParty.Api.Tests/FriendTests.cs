@@ -401,7 +401,7 @@ public class FriendTests(TestApp app)
     // ── deleting an account ──
 
     [Fact]
-    public async Task Deleting_an_account_removes_its_friendships_blocks_requests_and_reports()
+    public async Task Deleting_an_account_removes_its_friendships_blocks_and_requests_and_keeps_reports_without_the_reporter()
     {
         var (gone, mila, luka, ana) = (await app.PersonAsync(), await app.PersonAsync(), await app.PersonAsync(), await app.PersonAsync());
         await gone.BefriendAsync(mila);
@@ -418,10 +418,13 @@ public class FriendTests(TestApp app)
         {
             await db.Set<Friendship>().CountAsync(f => f.UserLowId == gone.Id || f.UserHighId == gone.Id),
             await db.Set<UserBlock>().CountAsync(b => b.BlockerId == gone.Id || b.BlockedId == gone.Id),
-            await db.Set<UserReport>().CountAsync(r => r.ReporterId == gone.Id || r.ReportedUserId == gone.Id),
+            await db.Set<UserReport>().CountAsync(r => r.ReporterId == gone.Id),
             await db.Set<FriendRequestLog>().CountAsync(l => l.FromUserId == gone.Id || l.ToUserId == gone.Id),
         });
         Assert.Equal([0, 0, 0, 0], left);
+        // Ana's report about the deleted account stays for the admin; the one it filed about Ana stays without its reporter.
+        Assert.Equal(1, await app.WithDb(db => db.Set<UserReport>().CountAsync(r => r.ReportedUserId == gone.Id && r.ReporterId == ana.Id)));
+        Assert.Equal(1, await app.WithDb(db => db.Set<UserReport>().CountAsync(r => r.ReportedUserId == ana.Id && r.ReporterId == Guid.Empty)));
     }
 
     [Fact]

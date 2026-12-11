@@ -21,6 +21,8 @@ public class GlowService(AppDbContext db, INotifier notifier, IGuestPassIds gues
     {
         if (!e.FirstForGuest) return null;
         var guest = e.GuestUserId;
+        // Scanning yourself in (a host at their own door) earns nothing.
+        if (e.ScannedByUserId == guest) return null;
         if (await Entries.AnyAsync(x => x.UserId == guest && x.BookingId == e.BookingId && x.Kind == GlowKinds.Scan, ct)) return null;
 
         var venue = e.VenueId is { } venueId
@@ -65,6 +67,16 @@ public class GlowService(AppDbContext db, INotifier notifier, IGuestPassIds gues
 
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
+            // Two first scans at once (two bookings, two doors) must not both pay the inviter: the claim on the guest's row
+            // goes to one of them; the other waits for it and then finds it taken.
+            if (inviter is not null)
+            {
+                var guestKey = guest.ToString();
+                var paidAt = e.At;
+                if (await db.Users.Where(u => u.Id == guestKey && u.ReferralPaidAt == null)
+                        .ExecuteUpdateAsync(s => s.SetProperty(u => u.ReferralPaidAt, paidAt), ct) == 0)
+                    inviter = null;
+            }
             Entries.AddRange(entries);
             if (inviter is { } invitedBy) Entries.Add(Entry(invitedBy, GlowKinds.Referral, GlowRules.ReferralPoints, e, night));
             try

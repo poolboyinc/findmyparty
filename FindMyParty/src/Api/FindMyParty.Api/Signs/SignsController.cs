@@ -50,13 +50,14 @@ public class SignsController(SignService signs, IImageStorage images, AppDbConte
     [Authorize(Roles = Roles.Host)]
     [HttpPost("api/hosts/signs/artwork")]
     [RequestSizeLimit(10 * 1024 * 1024)]
-    public async Task<IActionResult> Artwork(IFormFile file, CancellationToken ct)
+    public async Task<IActionResult> Artwork(IFormFile? file, CancellationToken ct)
     {
         if (!images.IsConfigured)
             throw new ApiException(StatusCodes.Status503ServiceUnavailable, "Images cannot be uploaded yet. Everything else was saved.", "storage_off");
-        await using var stream = file.OpenReadStream();
-        var kind = await ImageSniffer.DetectAsync(stream, ct) ?? throw ApiException.Invalid("Only JPEG, PNG and WebP images are allowed.");
-        var artworkUrl = await images.UploadAsync(stream, $"signs/{User.UserId():N}/{Guid.NewGuid():N}{kind.Extension}", kind.ContentType, ct);
+        var (content, kind) = await ImageCleaner.ReadAsync(file, ct);
+        await using var _ = content;
+        // Under the host's own prefix: a booking only accepts artwork from there (SignService).
+        var artworkUrl = await images.UploadAsync(content, $"{SignService.ArtworkPrefix(User.UserId())}{Guid.NewGuid():N}{kind.Extension}", kind.ContentType, ct);
         return Ok(new { artworkUrl });
     }
 

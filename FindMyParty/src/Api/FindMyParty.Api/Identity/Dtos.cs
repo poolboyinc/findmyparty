@@ -7,7 +7,12 @@ public record LoginRequest(string Email, string Password);
 public record LoginResponse(string AccessToken, string RefreshToken);
 public record RefreshTokenRequest(string? UserId, string RefreshToken);
 public record LogoutRequest(string RefreshToken);
-public record ExternalAuthRequest(string Provider, string IdToken, string? Name);
+/// <summary>
+/// `AuthorizationCode` (Apple only): the one-time code from Sign in with Apple, exchanged for a refresh token so the
+/// account's Apple access can be revoked when it is deleted. `Nonce` (Apple only): the raw nonce whose SHA-256 (hex)
+/// the app gave Apple; when sent, the token must carry that hash.
+/// </summary>
+public record ExternalAuthRequest(string Provider, string IdToken, string? Name, string? AuthorizationCode = null, string? Nonce = null);
 public record AssignRoleRequest(string Role);
 public record UpdateSubscriptionRequest(string Subscription);
 

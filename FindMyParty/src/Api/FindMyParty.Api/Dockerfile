@@ -13,5 +13,7 @@ RUN test -e /usr/share/zoneinfo/Europe/Podgorica
 WORKDIR /app
 COPY --from=build /app/publish .
 EXPOSE 8080
+# Run as the image's own non-root user (APP_UID, set by the .NET base images). Port 8080 needs no root.
+USER $APP_UID
 # Railway provides PORT at run time; fall back to 8080 locally.
 ENTRYPOINT ["sh", "-c", "ASPNETCORE_URLS=http://+:${PORT:-8080} exec dotnet FindMyParty.Api.dll"]

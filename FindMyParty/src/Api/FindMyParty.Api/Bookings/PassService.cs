@@ -225,7 +225,7 @@ public class PassService(AppDbContext db, CheckInListeners listeners, TimeProvid
         // The scan stands from here on. Listeners (Glow, pushes) are told even if the door's phone has hung up.
         // For a guest pass the event carries the guest pass id: that is the id the guest's phone knows its pass by.
         await listeners.PublishAsync(
-            new CheckInEvent(checkIn.Id, s.Guest ? s.Id : checkIn.BookingId, checkIn.PartyId, s.Party.VenueId, checkIn.GuestUserId, letIn, at, firstForGuest),
+            new CheckInEvent(checkIn.Id, s.Guest ? s.Id : checkIn.BookingId, checkIn.PartyId, s.Party.VenueId, checkIn.GuestUserId, letIn, at, firstForGuest, checkIn.ByUserId),
             CancellationToken.None);
 
         return await ResultOfAsync(checkIn.Id, byCheckInId: true, ct) ?? throw ApiException.NotFound("Pass");

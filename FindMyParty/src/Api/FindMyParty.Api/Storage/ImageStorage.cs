@@ -9,6 +9,9 @@ public interface IImageStorage
     /// <summary>False when no storage is configured; uploads are refused but the rest of the API works.</summary>
     bool IsConfigured { get; }
 
+    /// <summary>Where stored images are served from (Storage:PublicBaseUrl, no trailing slash); null when not configured.</summary>
+    string? PublicBaseUrl { get; }
+
     /// <summary>Stores the image and returns its public URL.</summary>
     Task<string> UploadAsync(Stream content, string key, string contentType, CancellationToken ct = default);
 }
@@ -40,6 +43,8 @@ public class S3ImageStorage : IImageStorage
 
     public bool IsConfigured => _client is not null;
 
+    public string? PublicBaseUrl => _client is null ? null : _publicBaseUrl;
+
     public async Task<string> UploadAsync(Stream content, string key, string contentType, CancellationToken ct = default)
     {
         if (_client is null) throw new InvalidOperationException("Image storage is not configured.");
@@ -54,4 +59,13 @@ public class S3ImageStorage : IImageStorage
         }, ct);
         return $"{_publicBaseUrl}/{key}";
     }
+}
+
+public static class StoredImages
+{
+    /// <summary>True when the address is one of our own uploads under this key prefix ("signs/{user}/").</summary>
+    public static bool IsOwn(this IImageStorage storage, string url, string keyPrefix) =>
+        storage.PublicBaseUrl is { Length: > 0 } root
+        && url.StartsWith($"{root}/{keyPrefix}", StringComparison.Ordinal)
+        && !url.Contains("..", StringComparison.Ordinal) && !url.Contains('?') && !url.Contains('#');
 }

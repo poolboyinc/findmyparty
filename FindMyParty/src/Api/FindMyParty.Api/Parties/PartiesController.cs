@@ -13,7 +13,7 @@ namespace FindMyParty.Api.Parties;
 [ApiController]
 [Route("api/parties")]
 public class PartiesController(AppDbContext db, IImageStorage images, PartyReader reader, PassService passes, Enrichers enrich,
-    PartyPublisher publisher, TimeProvider time) : ControllerBase
+    PartyPublisher publisher, PartyCancellation cancellation, TimeProvider time) : ControllerBase
 {
     [Authorize(Roles = Roles.Host)]
     [HttpPost]
@@ -95,21 +95,16 @@ public class PartiesController(AppDbContext db, IImageStorage images, PartyReade
         return NoContent();
     }
 
+    /// <summary>
+    /// Cancels a draft or published party that has not ended (409 party_cancelled / party_over otherwise). Bookings with
+    /// nobody inside are cancelled; their guests get a party_cancelled push.
+    /// </summary>
     [Authorize(Roles = Roles.Host)]
     [HttpPost("{id:guid}/cancel")]
-    public async Task<IActionResult> Cancel(Guid id)
+    public async Task<IActionResult> Cancel(Guid id, CancellationToken ct)
     {
         var party = await OwnedPartyAsync(id);
-
-        // The party, its bookings and its held spots change together or not at all.
-        await using var tx = await db.Database.BeginTransactionAsync();
-        party.Cancel();
-        await db.SaveChangesAsync();
-        await db.Bookings
-            .Where(b => b.PartyId == id && b.Status != BookingStatus.Cancelled)
-            .ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, BookingStatus.Cancelled));
-        await db.Parties.Where(p => p.Id == id).ExecuteUpdateAsync(s => s.SetProperty(p => p.TicketsSold, 0));
-        await tx.CommitAsync();
+        await cancellation.CancelAsync(party, ct);
         return NoContent();
     }
 
@@ -184,13 +179,17 @@ public class PartiesController(AppDbContext db, IImageStorage images, PartyReade
         pageSize = Math.Clamp(pageSize, 1, 100);
 
         var query = reader.Open();
-        if (await CityLookup.RequireAsync(db, city, ct) is { } slug)
+        var slug = await CityLookup.RequireAsync(db, city, ct);
+        if (slug is not null)
             query = query.Where(p => db.VenueProfiles.Any(v => v.Id == p.VenueId && v.CitySlug == slug));
-        if (date.HasValue)
+        if (date is { } night)
         {
-            var dayStart = date.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-            var dayEnd = date.Value.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc);
-            query = query.Where(p => p.StartsAt <= dayEnd && p.EndsAt >= dayStart);
+            // The city's night of that date (CityClock): from 06:00 to 06:00 the next morning, in the city's time.
+            // A party belongs to it if it starts in it, or started earlier and is still on at noon of that date.
+            var nightStart = CityClock.Utc(night.ToDateTime(new TimeOnly(CityClock.NightEndsAtHour, 0)), slug);
+            var nightEnd = CityClock.Utc(night.AddDays(1).ToDateTime(new TimeOnly(CityClock.NightEndsAtHour, 0)), slug);
+            var noon = CityClock.Utc(night.ToDateTime(new TimeOnly(12, 0)), slug);
+            query = query.Where(p => (p.StartsAt >= nightStart && p.StartsAt < nightEnd) || (p.StartsAt < nightStart && p.EndsAt > noon));
         }
         if (lat is { } lat0 && lng is { } lng0 && radiusKm is > 0)
         {
@@ -205,7 +204,7 @@ public class PartiesController(AppDbContext db, IImageStorage images, PartyReade
                     Math.Cos(lat0 * toRad) * Math.Cos(p.Latitude * toRad) * Math.Pow(Math.Sin((p.Longitude - lng0) * toRad / 2), 2))) <= r);
         }
 
-        var parties = await reader.ToResponsesAsync(query.OrderBy(p => p.StartsAt).Skip((page - 1) * pageSize).Take(pageSize), ct);
+        var parties = await reader.ToResponsesAsync(query.OrderBy(p => p.StartsAt).ThenBy(p => p.Id).Skip((page - 1) * pageSize).Take(pageSize), ct);
         await enrich.PartiesAsync(parties, User.OptionalUserId(), ct); // other features add their fields here; keep this call
         return Ok(parties);
     }
@@ -278,18 +277,16 @@ public class PartiesController(AppDbContext db, IImageStorage images, PartyReade
     [Authorize(Roles = Roles.Host)]
     [HttpPost("{id:guid}/image")]
     [RequestSizeLimit(10 * 1024 * 1024)]
-    public async Task<IActionResult> UploadImage(Guid id, IFormFile file, CancellationToken ct)
+    public async Task<IActionResult> UploadImage(Guid id, IFormFile? file, CancellationToken ct)
     {
         var party = await OwnedPartyAsync(id);
         if (!images.IsConfigured) throw StorageOff();
 
-        await using var stream = file.OpenReadStream();
-        // The type comes from the bytes, not from the file name or what the client claims.
-        var kind = await ImageSniffer.DetectAsync(stream, ct);
-        if (kind is null) return BadRequest("Only JPEG, PNG and WebP images are allowed.");
-
+        // Decoded and drawn again: no EXIF (GPS) survives, and the size is capped.
+        var (content, kind) = await ImageCleaner.ReadAsync(file, ct);
+        await using var _ = content;
         // A fresh name per upload: nothing is overwritten and cached copies never go stale.
-        var imageUrl = await images.UploadAsync(stream, $"parties/{id}/{Guid.NewGuid():N}{kind.Extension}", kind.ContentType, ct);
+        var imageUrl = await images.UploadAsync(content, $"parties/{id}/{Guid.NewGuid():N}{kind.Extension}", kind.ContentType, ct);
         party.SetImageUrl(imageUrl);
         await db.SaveChangesAsync(ct);
         return Ok(new { imageUrl });
