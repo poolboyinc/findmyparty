@@ -5,7 +5,7 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
-import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActionSheetIOS, Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -180,6 +180,34 @@ export default function WelcomeScreen() {
     );
   };
 
+  /** The native iOS menu for the two venue paths, so the welcome keeps one quiet line for them. */
+  const forVenues = () => {
+    Haptics.selectionAsync();
+    const apply = () => void applyToHost();
+    const door = () => router.push('/admin/login');
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          title: 'For venues',
+          message: 'Put your venue on the map, or sign in to work the door.',
+          options: ['Apply to host', 'Door staff sign in', 'Cancel'],
+          cancelButtonIndex: 2,
+          userInterfaceStyle: 'dark',
+        },
+        (index) => {
+          if (index === 0) apply();
+          else if (index === 1) door();
+        },
+      );
+    } else {
+      Alert.alert('For venues', 'Put your venue on the map, or sign in to work the door.', [
+        { text: 'Apply to host', onPress: apply },
+        { text: 'Door staff sign in', onPress: door },
+        { text: 'Cancel', style: 'cancel' },
+      ]);
+    }
+  };
+
   /** Into the app without an account: back to where "Sign in" was tapped, or the map on a first launch. */
   const lookAround = () => {
     if (router.canGoBack()) router.back();
@@ -275,42 +303,18 @@ export default function WelcomeScreen() {
                 Have an account? <Text style={styles.logIn}>Log in</Text>
               </Text>
             </Pressable>
-            {/* Hosts use their own account (Me, "Switch to host"); this is for the logins hosts make for their door. */}
+            {/* Venues: applying to host (Me has it too) and the logins hosts make for their door, behind one quiet link. */}
             <Pressable
-              onPress={() => router.push('/admin/login')}
+              onPress={forVenues}
+              disabled={busy !== null}
               hitSlop={layout.hitSlop}
-              accessibilityRole="link"
-              accessibilityLabel="Door staff sign in"
+              accessibilityRole="button"
+              accessibilityLabel="For venues"
+              accessibilityHint="Apply to host, or sign in as door staff"
             >
-              <Text style={styles.hostText}>Door staff sign in</Text>
+              {({ pressed }) => <Text style={[styles.hostText, pressed && styles.lookAroundPressed]}>For venues</Text>}
             </Pressable>
           </View>
-
-          <Pressable
-            onPress={lookAround}
-            disabled={busy !== null}
-            hitSlop={layout.hitSlop}
-            style={styles.lookAround}
-            accessibilityRole="button"
-            accessibilityLabel="Look around first"
-            accessibilityHint="Opens the map without an account"
-          >
-            {({ pressed }) => <Text style={[styles.lookAroundText, pressed && styles.lookAroundPressed]}>Look around first</Text>}
-          </Pressable>
-          <Pressable
-            onPress={() => void applyToHost()}
-            disabled={busy !== null}
-            hitSlop={layout.hitSlop}
-            style={styles.quietLink}
-            accessibilityRole="link"
-            accessibilityLabel="Run a venue? Apply to host"
-          >
-            {({ pressed }) => (
-              <Text style={[styles.lookAroundText, pressed && styles.lookAroundPressed]}>
-                Run a venue? <Text style={styles.applyText}>Apply to host</Text>
-              </Text>
-            )}
-          </Pressable>
 
           <Text style={styles.legal}>
             {'By continuing you agree to the '}
@@ -325,6 +329,19 @@ export default function WelcomeScreen() {
           </Text>
         </View>
       </ScrollView>
+
+      {/* Browsing without an account, where apps put it: a quiet Skip top right. */}
+      <Pressable
+        onPress={lookAround}
+        disabled={busy !== null}
+        hitSlop={layout.hitSlop}
+        style={[styles.skip, { top: insets.top + spacing.sm }]}
+        accessibilityRole="button"
+        accessibilityLabel="Skip"
+        accessibilityHint="Look around the map without an account"
+      >
+        {({ pressed }) => <Text style={[styles.skipText, pressed && styles.lookAroundPressed]}>Skip</Text>}
+      </Pressable>
     </View>
   );
 }
@@ -405,17 +422,6 @@ const styles = StyleSheet.create({
     color: colors.label,
     textAlign: 'center',
   },
-  quietLink: {
-    alignSelf: 'center',
-    minHeight: layout.minTouchTarget,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.base,
-    marginTop: -spacing.md,
-  },
-  applyText: {
-    fontWeight: '600',
-    color: colors.labelSecondary,
-  },
   googleLogo: {
     width: 20,
     height: 20,
@@ -441,15 +447,17 @@ const styles = StyleSheet.create({
     ...typography.subheadline,
     color: colors.labelTertiary,
   },
-  lookAround: {
-    alignSelf: 'center',
+  skip: {
+    position: 'absolute',
+    right: layout.screenMargin,
     minHeight: layout.minTouchTarget,
     justifyContent: 'center',
-    paddingHorizontal: spacing.base,
+    paddingHorizontal: spacing.sm,
   },
-  lookAroundText: {
+  skipText: {
     ...typography.subheadline,
-    color: colors.labelTertiary,
+    fontWeight: '600',
+    color: colors.labelSecondary,
   },
   lookAroundPressed: {
     color: colors.labelSecondary,

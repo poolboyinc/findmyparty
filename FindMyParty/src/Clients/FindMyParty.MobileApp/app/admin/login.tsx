@@ -1,33 +1,21 @@
 import { useRef, useState } from 'react';
-import {
-  Alert,
-  Image,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, type TextInput } from 'react-native';
 import { router } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { HostHeader } from '@/components/host/host-header';
+import { AuthStage } from '@/components/account/auth-stage';
+import { PasswordToggle } from '@/components/account/password-toggle';
+import { FlatButton } from '@/components/account/provider-button';
 import { AuthField } from '@/components/ui/auth-field';
-import { PrimaryButton } from '@/components/ui/primary-button';
 import { loginDetailed } from '@/services/authActions';
 import { loginErrorText } from '@/services/authErrorText';
 import { authService, doorScansWaiting } from '@/services/authService';
 import { rememberSignIn } from '@/services/lastSignIn';
 import { queryClient } from '@/services/queryClient';
-import { colors, layout, radii, spacing, typography, weights } from '@/theme';
+import { colors, layout, typography } from '@/theme';
 
-// Single fixed logo size — intentionally smaller than the welcome screen's
-// hero logo because the header's "Door staff sign in" title already says where this
-// is. No wordmark is rendered beneath the mark.
-const LOGO_SIZE = 104;
+// Door staff sign in with the username and password their venue made for them (Venue → Door staff).
+// Same stage as the guest log in, so it reads as one product. Hosts and admins use their normal account;
+// if one signs in here anyway, they are let into the host area rather than turned away.
 
 export default function AdminLoginScreen() {
   const [email, setEmail] = useState('');
@@ -39,13 +27,8 @@ export default function AdminLoginScreen() {
   const [roleNotice, setRoleNotice] = useState<string | null>(null);
   const passwordRef = useRef<TextInput>(null);
 
-  const identifierError =
-    submitAttempted && email.trim().length === 0
-      ? 'Enter your email or username'
-      : null;
-
-  const passwordError =
-    submitAttempted && password.length === 0 ? 'Password is required.' : null;
+  const identifierError = submitAttempted && email.trim().length === 0 ? 'Enter your username.' : null;
+  const passwordError = submitAttempted && password.length === 0 ? 'Enter your password.' : null;
 
   const formValid = email.trim().length > 0 && password.length > 0;
 
@@ -92,9 +75,7 @@ export default function AdminLoginScreen() {
         router.replace(host ? '/admin' : '/admin/scan');
       } else {
         await authService.logout();
-        setRoleNotice(
-          "This isn't a door login. Log in from the welcome screen instead.",
-        );
+        setRoleNotice("This isn't a door login. Log in from the welcome screen instead.");
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       }
     } catch {
@@ -106,152 +87,81 @@ export default function AdminLoginScreen() {
   };
 
   return (
-    <View style={styles.root}>
-      <HostHeader title="Door staff sign in" disabled={loading} />
+    <AuthStage
+      kicker="Door staff"
+      title="Work the door."
+      subtitle="Sign in with the username and password your venue gave you."
+      busy={loading}
+      footer={
+        <>
+          <Text style={styles.footerText}>Run the venue?</Text>
+          <Pressable
+            onPress={() => router.replace('/login')}
+            disabled={loading}
+            hitSlop={layout.hitSlop}
+            accessibilityRole="link"
+            accessibilityLabel="Log in with your account"
+          >
+            <Text style={styles.link}>Log in with your account</Text>
+          </Pressable>
+        </>
+      }
+    >
+      <AuthField
+        placeholder="Username"
+        value={email}
+        onChangeText={setEmail}
+        autoCapitalize="none"
+        autoCorrect={false}
+        textContentType="username"
+        autoComplete="username"
+        returnKeyType="next"
+        onSubmitEditing={() => passwordRef.current?.focus()}
+        accessibilityLabel="Username"
+        error={identifierError}
+        editable={!loading}
+      />
+      <AuthField
+        ref={passwordRef}
+        placeholder="Password"
+        value={password}
+        onChangeText={setPassword}
+        secureTextEntry={!passwordVisible}
+        autoCapitalize="none"
+        autoCorrect={false}
+        textContentType="password"
+        autoComplete="current-password"
+        returnKeyType="done"
+        onSubmitEditing={handleLogin}
+        accessibilityLabel="Password"
+        error={passwordError}
+        editable={!loading}
+        trailingSlot={<PasswordToggle visible={passwordVisible} onToggle={() => setPasswordVisible((v) => !v)} disabled={loading} />}
+      />
 
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={styles.scroll}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.logoBlock}>
-            <Image
-              source={require('@/assets/images/fmp_logo.png')}
-              style={styles.logo}
-              resizeMode="contain"
-              accessibilityIgnoresInvertColors
-              accessible={false}
-            />
-          </View>
+      {formError || roleNotice ? (
+        <Text style={styles.formError} accessibilityRole="alert" accessibilityLiveRegion="polite">
+          {formError ?? roleNotice}
+        </Text>
+      ) : null}
 
-          <View style={styles.form}>
-            <AuthField
-              placeholder="Email or username"
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="default"
-              autoCapitalize="none"
-              autoCorrect={false}
-              textContentType="username"
-              autoComplete="username"
-              returnKeyType="next"
-              onSubmitEditing={() => passwordRef.current?.focus()}
-              accessibilityLabel="Email or username"
-              error={identifierError}
-              editable={!loading}
-            />
-            <AuthField
-              ref={passwordRef}
-              placeholder="Password"
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry={!passwordVisible}
-              autoCapitalize="none"
-              autoCorrect={false}
-              textContentType="password"
-              autoComplete="current-password"
-              returnKeyType="done"
-              onSubmitEditing={handleLogin}
-              accessibilityLabel="Password"
-              error={passwordError}
-              editable={!loading}
-              trailingSlot={
-                <Pressable
-                  onPress={() => {
-                    Haptics.selectionAsync();
-                    setPasswordVisible((v) => !v);
-                  }}
-                  disabled={loading}
-                  hitSlop={layout.hitSlop}
-                  accessibilityRole="button"
-                  accessibilityLabel={passwordVisible ? 'Hide password' : 'Show password'}
-                >
-                  <Ionicons
-                    name={passwordVisible ? 'eye-off-outline' : 'eye-outline'}
-                    size={20}
-                    color={colors.labelSecondary}
-                  />
-                </Pressable>
-              }
-            />
-
-            {formError ? (
-              <Text style={styles.formError} accessibilityLiveRegion="polite">
-                {formError}
-              </Text>
-            ) : null}
-
-            {roleNotice ? (
-              <View style={styles.roleNotice} accessibilityLiveRegion="polite">
-                <Ionicons
-                  name="information-circle-outline"
-                  size={20}
-                  color={colors.labelSecondary}
-                />
-                <Text style={styles.roleNoticeText}>{roleNotice}</Text>
-              </View>
-            ) : null}
-
-            <PrimaryButton
-              label="Sign in"
-              onPress={handleLogin}
-              disabled={loading}
-              loading={loading}
-              accessibilityHint="Signs you in as a host or a door"
-            />
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </View>
+      <FlatButton tone="action" label="Sign in" onPress={handleLogin} loading={loading} accessibilityHint="Opens the door scanner" />
+    </AuthStage>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: colors.bg,
-  },
-  scroll: {
-    flexGrow: 1,
-    paddingHorizontal: layout.screenMargin,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.xxl,
-  },
-  logoBlock: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: spacing.sm,
-    marginBottom: spacing.giant,
-  },
-  logo: {
-    width: LOGO_SIZE,
-    height: LOGO_SIZE,
-  },
-  form: {
-    gap: spacing.base,
-  },
   formError: {
-    ...typography.footnote,
+    ...typography.subheadline,
     color: colors.danger,
-    textAlign: 'center',
   },
-  roleNotice: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-    backgroundColor: colors.surface,
-    borderRadius: radii.field,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.base,
-  },
-  roleNoticeText: {
+  footerText: {
     ...typography.subheadline,
     color: colors.labelSecondary,
-    fontWeight: weights.medium,
-    flexShrink: 1,
+  },
+  link: {
+    ...typography.subheadline,
+    fontWeight: '600',
+    color: colors.tint,
   },
 });
