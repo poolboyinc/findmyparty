@@ -5,7 +5,7 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
-import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -173,6 +173,11 @@ export default function WelcomeScreen() {
     setError(null);
     setNotice('Sign in or sign up first. Your application opens right after.');
     Haptics.selectionAsync();
+    // The line above the buttons alone was easy to miss: say it where it can't be.
+    Alert.alert(
+      'Sign in to apply',
+      'Hosting runs on your normal FindMyParty account. Sign in or sign up below, and the application opens right after.',
+    );
   };
 
   /** Into the app without an account: back to where "Sign in" was tapped, or the map on a first launch. */
