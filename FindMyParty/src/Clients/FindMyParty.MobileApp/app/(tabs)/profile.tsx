@@ -1,8 +1,9 @@
-import { useCallback, useReducer, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { router } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { NightId } from '@/components/account/night-id';
 import { SignInWall } from '@/components/account/sign-in-wall';
 import { YourSound } from '@/components/account/your-sound';
@@ -10,18 +11,18 @@ import { PressableScale } from '@/components/afterglow/motion';
 import { Failed, Loading } from '@/components/afterglow/state';
 import { Display } from '@/components/afterglow/text';
 import { BadgeRow } from '@/components/glow/badges';
+import { HOST_ROW_COPY, hostRowState, tokenMissesHostRole } from '@/components/host/host-application';
 import { Icon } from '@/components/ui/icon';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { SettingRow } from '@/components/ui/setting-row';
 import { routes } from '@/constants/routes';
-import { useGlow, useProfile } from '@/hooks/queries';
+import { useCatchUpHostRole, useMyHostApplication } from '@/hooks/hostApplications';
+import { keys, useGlow, useProfile } from '@/hooks/queries';
 import { useSignedIn } from '@/hooks/useSignedIn';
 import { ApiError } from '@/services/api';
+import { authService } from '@/services/authService';
 import { colors, layout, radii, spacing, typography } from '@/theme';
 import type { Me } from '@/types/api';
-
-/** Roles that may switch to the host side (a door login lands on the scanner there). */
-const HOST_SIDE = ['Host', 'Admin', 'Door'];
 
 /** Signed out, this screen says what it holds and offers sign in; nothing here asks the server for the account. */
 export default function ProfileScreen() {
@@ -114,9 +115,63 @@ function ProfileScreenSigned() {
   );
 }
 
+/**
+ * The hosting row: apply, see the application, or switch to the host side. A Host, Admin or door login
+ * switches; everyone else sees their application (loaded only for them).
+ */
+function HostRow({ me }: { me: Me }) {
+  const client = useQueryClient();
+  const hostRoles = hostRowState(me.roles, null) === 'host';
+  const application = useMyHostApplication({ enabled: !hostRoles });
+  // An application that failed to load still lets the user open the screen, which says why.
+  const state = hostRowState(me.roles, application.isError ? null : application.data);
+  const [switching, setSwitching] = useState(false);
+
+  // Approved on another phone: the account read here may be older than the answer. Read it once more.
+  const reread = useRef(false);
+  const { refetch } = useProfile();
+  useEffect(() => {
+    if (application.data?.status === 'approved' && !hostRoles && !reread.current) {
+      reread.current = true;
+      void refetch();
+    }
+  }, [application.data?.status, hostRoles, refetch]);
+
+  // The account is a host now but this phone's session predates it: renew it so the host side opens.
+  useCatchUpHostRole(me.roles);
+
+  if (!state) return null;
+  const copy = HOST_ROW_COPY[state];
+
+  const open = async () => {
+    if (state !== 'host') {
+      router.push(routes.hostApply);
+      return;
+    }
+    if (switching) return;
+    setSwitching(true);
+    try {
+      const token = await authService.getUserInfo().catch(() => null);
+      if (tokenMissesHostRole(token?.roles, me.roles)) {
+        await authService.refresh().catch(() => false);
+        await client.invalidateQueries({ queryKey: keys.me });
+      }
+    } finally {
+      setSwitching(false);
+    }
+    router.push(routes.admin);
+  };
+
+  return (
+    <>
+      <View style={styles.divider} />
+      <SettingRow label={copy.label} detail={copy.detail} variant={state === 'host' ? 'accent' : 'default'} onPress={() => void open()} />
+    </>
+  );
+}
+
 function MeBoard({ me, glow }: { me: Me; glow: ReturnType<typeof useGlow> }) {
   const sharing = me.privacy.shareWithFriends;
-  const hostSide = me.roles.some((role) => HOST_SIDE.includes(role));
 
   return (
     <>
@@ -154,12 +209,7 @@ function MeBoard({ me, glow }: { me: Me; glow: ReturnType<typeof useGlow> }) {
           showChevron={false}
           onPress={() => router.push(routes.friends)}
         />
-        {hostSide ? (
-          <>
-            <View style={styles.divider} />
-            <SettingRow label="Switch to Host" variant="accent" onPress={() => router.push('/admin')} />
-          </>
-        ) : null}
+        <HostRow me={me} />
       </View>
     </>
   );

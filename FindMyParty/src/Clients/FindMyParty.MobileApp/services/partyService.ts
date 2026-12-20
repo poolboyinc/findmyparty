@@ -67,8 +67,13 @@ export const partyService = {
     await api.request<void>(`/api/parties/${partyId}`, { method: 'PATCH', body: input });
   },
 
-  async publishParty(partyId: string): Promise<void> {
-    await api.request<void>(`/api/parties/${partyId}/publish`, { method: 'POST' });
+  /**
+   * Publishes a draft. Returns the party's status when the server says it (`InReview` for a new host's
+   * first parties, which wait for an admin), or null for an empty answer: read the list again then.
+   */
+  async publishParty(partyId: string): Promise<HostParty['status'] | null> {
+    const body = await api.request<{ status?: HostParty['status'] } | undefined>(`/api/parties/${partyId}/publish`, { method: 'POST' });
+    return body?.status ?? null;
   },
 
   async cancelParty(partyId: string): Promise<void> {

@@ -179,7 +179,7 @@ function Scanner({ focused }: { focused: boolean }) {
 
         <View style={styles.bottom} pointerEvents="box-none">
           {doorOnly ? (
-            <PressableScale onPress={confirmSignOut} style={styles.signOut} accessibilityRole="button" accessibilityLabel="Sign out">
+            <PressableScale onPress={() => void confirmSignOut()} style={styles.signOut} accessibilityRole="button" accessibilityLabel="Sign out">
               <Text style={styles.blockLabel}>Sign out</Text>
             </PressableScale>
           ) : (

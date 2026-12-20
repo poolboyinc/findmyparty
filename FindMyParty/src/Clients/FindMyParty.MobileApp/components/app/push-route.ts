@@ -35,6 +35,19 @@ export function pushRoute(data: unknown): string | null {
     case 'report_filed':
       // Admins: reports wait on the platform review screen.
       return '/admin/review';
+    case 'host_application_filed':
+    case 'party_review_needed':
+      // Admins: applications and new hosts' parties wait on the platform review screen.
+      return '/admin/review';
+    case 'host_application_approved':
+      // The host side; its gate renews the session so the new role is in it.
+      return '/admin';
+    case 'host_application_rejected':
+      // The application screen shows why, and "Apply again".
+      return '/host-apply';
+    case 'party_review_approved':
+    case 'party_review_rejected':
+      return '/admin/manage';
     case 'sign_reviewed':
       // Promote is only there while hosts book their own signs.
       return SIGNS_SELF_SERVE ? '/admin/promote' : '/admin';

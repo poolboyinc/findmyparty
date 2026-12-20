@@ -48,10 +48,12 @@ export interface PartyInput {
   holdMinutes?: number;           // 15–600, default 90
   acts?: PartyAct[];              // 0–8
 }
+// `InReview`: a new host's first parties wait for an admin before guests see them (HostApplications on the API).
+export type HostPartyStatusName = 'Draft' | 'Published' | 'Cancelled' | 'SoldOut' | 'InReview';
 export interface HostParty {
   id: string; title: string; description: string; price: number; capacity: number; ticketsSold: number;
   startsAt: string; endsAt: string; latitude: number; longitude: number;
-  status: 'Draft' | 'Published' | 'Cancelled' | 'SoldOut'; imageUrl: string | null; revenue: number;
+  status: HostPartyStatusName; imageUrl: string | null; revenue: number;
   genre: string | null; performerName: string | null; performerType: string | null; featured: boolean;
   ageLimit: number | null; holdMinutes: number; acts: PartyAct[]; lineupText: string | null;
 }
@@ -294,3 +296,36 @@ export interface SignInput {
   text: string; colorTop: string; colorBottom: string; ink: string; artworkUrl?: string | null;
 }
 export interface AdminSign extends SignBooking { advertiserName: string; venueName: string | null; bookedBy: string }
+
+// ── host applications ──
+// Someone who runs a venue asks to host; an admin approves (the account gets the Host role) or says no.
+export type HostApplicationStatus = 'pending' | 'approved' | 'rejected';
+export type HostApplicationRole = 'owner' | 'manager' | 'promoter';
+export interface HostApplicationInput {
+  venueName: string; latitude: number; longitude: number; address?: string | null;
+  role: HostApplicationRole; phone: string; instagram?: string | null;
+  nights?: string | null;         // "Fri, Sat"
+  capacity?: number | null; note?: string | null;
+}
+export interface HostApplication {
+  id: string; status: HostApplicationStatus; venueName: string; latitude: number; longitude: number;
+  address: string | null; citySlug: string; role: HostApplicationRole; phone: string;
+  instagram: string | null; nights: string | null; capacity: number | null; note: string | null;
+  rejectReason: string | null; createdAt: string; reviewedAt: string | null;
+}
+export interface AdminHostApplication extends HostApplication {
+  applicant: { userId: string; handle: string; displayName: string; email: string };
+  nearbyDemoVenues: { id: string; venueName: string; distanceM: number }[];   // nearest first
+}
+export interface AdminUser { userId: string; handle: string; displayName: string; email: string | null; roles: string[] }
+/** POST /api/hosts/{userId} (SetVenueProfileRequest): makes the user a host with this venue. */
+export interface OnboardHostInput {
+  venueName: string; address: string; latitude: number; longitude: number;
+  city?: string | null;           // a city slug; left out, the server takes the nearest city
+  kind?: string | null; area?: string | null;
+}
+/** A party a new host published, waiting for an admin (GET /api/admin/parties/review): the host's view of it, and who. */
+export interface ReviewParty extends HostParty {
+  venueName?: string | null;
+  host: { userId: string; handle: string; venueName: string | null };
+}

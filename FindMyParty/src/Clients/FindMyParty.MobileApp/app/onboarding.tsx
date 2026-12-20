@@ -23,10 +23,13 @@ import { Display } from '@/components/afterglow/text';
 import { CityBackdrop } from '@/components/city/backdrop';
 import { Scrim, type ScrimStop } from '@/components/first-run/scrim';
 import { PrivacyUrl, TermsUrl } from '@/constants/legal';
+import { routes } from '@/constants/routes';
 import { enterApp } from '@/hooks/useAuth';
 import { useHomeCity } from '@/hooks/useHomeCity';
 import { externalSignInDetailed, type AppleExtras } from '@/services/authActions';
 import { externalErrorText } from '@/services/authErrorText';
+import { authService } from '@/services/authService';
+import { rememberLink } from '@/services/pendingLink';
 import { colors, display, layout, radii, spacing, typography } from '@/theme';
 
 type Provider = 'apple' | 'google';
@@ -76,6 +79,7 @@ export default function WelcomeScreen() {
 
   const [busy, setBusy] = useState<Provider | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   // Assume it is there on an iPhone so the button does not pop in; take it away if the phone says no.
   const [appleAvailable, setAppleAvailable] = useState(Platform.OS === 'ios');
 
@@ -154,6 +158,23 @@ export default function WelcomeScreen() {
       return idToken ? { idToken } : null;
     });
 
+  /**
+   * Applying to host needs an account. Signed in, it opens at once. Signed out (as here, almost always),
+   * the application is remembered and opens as soon as the user is in (app/_layout.tsx takes the pending
+   * link), and the line above the buttons says so. The sign-in sheet of `withAccount` is not used here:
+   * it would open this same welcome again.
+   */
+  const applyToHost = async () => {
+    if (await authService.isAuthenticated().catch(() => false)) {
+      router.push(routes.hostApply);
+      return;
+    }
+    rememberLink('/host-apply');
+    setError(null);
+    setNotice('Sign in or sign up first. Your application opens right after.');
+    Haptics.selectionAsync();
+  };
+
   /** Into the app without an account: back to where "Sign in" was tapped, or the map on a first launch. */
   const lookAround = () => {
     if (router.canGoBack()) router.back();
@@ -212,6 +233,10 @@ export default function WelcomeScreen() {
             <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
               {error}
             </Text>
+          ) : notice ? (
+            <Text style={styles.notice} accessibilityLiveRegion="polite">
+              {notice}
+            </Text>
           ) : null}
 
           {appleAvailable ? (
@@ -245,13 +270,14 @@ export default function WelcomeScreen() {
                 Have an account? <Text style={styles.logIn}>Log in</Text>
               </Text>
             </Pressable>
+            {/* Hosts use their own account (Me, "Switch to host"); this is for the logins hosts make for their door. */}
             <Pressable
               onPress={() => router.push('/admin/login')}
               hitSlop={layout.hitSlop}
               accessibilityRole="link"
-              accessibilityLabel="Host sign in"
+              accessibilityLabel="Door staff sign in"
             >
-              <Text style={styles.hostText}>Host sign in</Text>
+              <Text style={styles.hostText}>Door staff sign in</Text>
             </Pressable>
           </View>
 
@@ -265,6 +291,20 @@ export default function WelcomeScreen() {
             accessibilityHint="Opens the map without an account"
           >
             {({ pressed }) => <Text style={[styles.lookAroundText, pressed && styles.lookAroundPressed]}>Look around first</Text>}
+          </Pressable>
+          <Pressable
+            onPress={() => void applyToHost()}
+            disabled={busy !== null}
+            hitSlop={layout.hitSlop}
+            style={styles.quietLink}
+            accessibilityRole="link"
+            accessibilityLabel="Run a venue? Apply to host"
+          >
+            {({ pressed }) => (
+              <Text style={[styles.lookAroundText, pressed && styles.lookAroundPressed]}>
+                Run a venue? <Text style={styles.applyText}>Apply to host</Text>
+              </Text>
+            )}
           </Pressable>
 
           <Text style={styles.legal}>
@@ -354,6 +394,22 @@ const styles = StyleSheet.create({
     ...typography.subheadline,
     color: colors.danger,
     textAlign: 'center',
+  },
+  notice: {
+    ...typography.subheadline,
+    color: colors.label,
+    textAlign: 'center',
+  },
+  quietLink: {
+    alignSelf: 'center',
+    minHeight: layout.minTouchTarget,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.base,
+    marginTop: -spacing.md,
+  },
+  applyText: {
+    fontWeight: '600',
+    color: colors.labelSecondary,
   },
   googleLogo: {
     width: 20,

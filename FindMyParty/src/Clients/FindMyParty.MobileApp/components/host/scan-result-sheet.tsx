@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { router } from 'expo-router';
+import { hostSignInRoute } from '@/services/lastSignIn';
 import {
   BottomSheetBackdrop,
   BottomSheetModal,
@@ -108,7 +109,7 @@ export function ScanResultSheet({ state, focused, onAdmit, onDismissed }: Props)
 
   const signIn = useCallback(() => {
     dismiss();
-    router.replace('/admin/login');
+    void hostSignInRoute().then((to) => router.replace(to));
   }, [dismiss]);
 
   // While an entry is being sent the sheet stays put, so its answer is always seen.

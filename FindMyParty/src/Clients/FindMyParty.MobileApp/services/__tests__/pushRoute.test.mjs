@@ -32,6 +32,15 @@ test('a reviewed sign opens Promote', () => {
   assert.equal(pushRoute({ type: 'report_filed' }), '/admin/review');
 });
 
+test('host applications and party review', () => {
+  assert.equal(pushRoute({ type: 'host_application_filed', applicationId: 'a' }), '/admin/review');
+  assert.equal(pushRoute({ type: 'party_review_needed', partyId: 'p' }), '/admin/review');
+  assert.equal(pushRoute({ type: 'host_application_approved' }), '/admin');
+  assert.equal(pushRoute({ type: 'host_application_rejected' }), '/host-apply');
+  assert.equal(pushRoute({ type: 'party_review_approved', partyId: 'p' }), '/admin/manage');
+  assert.equal(pushRoute({ type: 'party_review_rejected', partyId: 'p', reason: 'x' }), '/admin/manage');
+});
+
 test('anything else goes nowhere', () => {
   assert.equal(pushRoute({ type: 'something_new' }), null);
   assert.equal(pushRoute({}), null);

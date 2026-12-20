@@ -111,3 +111,9 @@ test('reasons that are never shown fall back to a plain sentence', () => {
 test('a name that is not allowed asks for another one', () => {
   assert.equal(errorText(new ApiError('invalid', 'x', 400, 'name_not_allowed')), 'Pick a different name.');
 });
+
+test('host applications say why they cannot be sent', () => {
+  assert.equal(errorText(new ApiError('conflict', 'x', 409, 'already_host')), 'You already host a venue.');
+  assert.equal(errorText(new ApiError('conflict', 'x', 409, 'application_pending')), 'Your application is already in review.');
+  assert.equal(errorText(new ApiError('conflict', 'x', 409, 'application_closed')), 'This application was already decided.');
+});

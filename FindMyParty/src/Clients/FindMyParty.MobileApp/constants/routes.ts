@@ -45,4 +45,10 @@ export const routes = {
   promote: to('/admin/promote'),
   signArtwork: to('/admin/sign-artwork'),
   review: to('/admin/review'),
+
+  // hosting: applying, switching sides, the admin onboarding a host
+  hostApply: to('/host-apply'),
+  admin: to('/admin'),
+  onboardHost: to('/admin/onboard-host'),
+  meTab: to('/(tabs)/profile'),
 } as const;

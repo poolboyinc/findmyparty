@@ -14,6 +14,7 @@ import { usePartyForm } from '@/components/admin/use-party-form';
 import { Empty, Failed, Loading } from '@/components/afterglow/state';
 import { Display } from '@/components/afterglow/text';
 import { dayAndTime } from '@/components/host/format';
+import { isInReview } from '@/components/host/host-application';
 import { resolveMediaUrl } from '@/constants/api';
 import { keys, useHostParties, useSetActs } from '@/hooks/queries';
 import { errorText } from '@/services/errorText';
@@ -22,8 +23,8 @@ import { colors, spacing, typography } from '@/theme';
 import type { HostParty } from '@/types/api';
 
 /**
- * Edit a party, opened from the Parties tab. A draft can change everything; a published party that has
- * not ended can change its line-up only (`PUT /api/parties/{id}/acts`).
+ * Edit a party, opened from the Parties tab. A draft or a party in review can change everything; a published
+ * party that has not ended can change its line-up only (`PUT /api/parties/{id}/acts`).
  */
 export default function EditPartyScreen() {
   const { partyId } = useLocalSearchParams<{ partyId: string }>();
@@ -43,7 +44,8 @@ export default function EditPartyScreen() {
     );
   }
 
-  if (party.status === 'Draft') return <EditDraft party={party} />;
+  // A party in review changes like a draft and stays in review; the admin sees the new version.
+  if (party.status === 'Draft' || isInReview(party.status)) return <EditDraft party={party} />;
   if ((party.status === 'Published' || party.status === 'SoldOut') && Date.now() < new Date(party.endsAt).getTime()) {
     return <EditLineup party={party} />;
   }

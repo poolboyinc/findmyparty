@@ -20,11 +20,12 @@ import { PrimaryButton } from '@/components/ui/primary-button';
 import { loginDetailed } from '@/services/authActions';
 import { loginErrorText } from '@/services/authErrorText';
 import { authService, doorScansWaiting } from '@/services/authService';
+import { rememberSignIn } from '@/services/lastSignIn';
 import { queryClient } from '@/services/queryClient';
 import { colors, layout, radii, spacing, typography, weights } from '@/theme';
 
 // Single fixed logo size — intentionally smaller than the welcome screen's
-// hero logo because the header's "Host sign in" title already says where this
+// hero logo because the header's "Door staff sign in" title already says where this
 // is. No wordmark is rendered beneath the mark.
 const LOGO_SIZE = 104;
 
@@ -83,6 +84,7 @@ export default function AdminLoginScreen() {
       const roles = userInfo?.roles ?? [];
       const host = roles.includes('Host') || roles.includes('Admin');
       if (host || roles.includes('Door')) {
+        await rememberSignIn(host ? 'account' : 'door');
         // A new session: nothing loaded for whoever was signed in before may be shown.
         queryClient.clear();
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -91,7 +93,7 @@ export default function AdminLoginScreen() {
       } else {
         await authService.logout();
         setRoleNotice(
-          "This account isn't a host or a door login. If you're expecting access, contact your FindMyParty rep.",
+          "This isn't a door login. Log in from the welcome screen instead.",
         );
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       }
@@ -105,7 +107,7 @@ export default function AdminLoginScreen() {
 
   return (
     <View style={styles.root}>
-      <HostHeader title="Host and door sign in" disabled={loading} />
+      <HostHeader title="Door staff sign in" disabled={loading} />
 
       <KeyboardAvoidingView
         style={{ flex: 1 }}

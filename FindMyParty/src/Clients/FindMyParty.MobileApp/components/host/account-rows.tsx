@@ -4,15 +4,17 @@ import * as Haptics from 'expo-haptics';
 import { emailSupport } from '@/components/account/support';
 import { routes } from '@/constants/routes';
 import { authService, doorScansWaiting } from '@/services/authService';
+import { forgetPendingLink } from '@/services/pendingLink';
 import { queryClient } from '@/services/queryClient';
 import { spacing } from '@/theme';
 import { PlainRow } from './plain-row';
 
 /**
- * Signs out and forgets everything this account loaded, then goes to the host sign-in. Door scans made with
- * no signal and not sent yet are deleted with the rest, so the question says how many first.
+ * Signs out and forgets everything this account loaded, then goes to the door sign-in (a door login) or the
+ * welcome (a host, who signs in with their own account). Door scans made with no signal and not sent yet
+ * are deleted with the rest, so the question says how many first.
  */
-export async function confirmSignOut() {
+export async function confirmSignOut(then: '/admin/login' | '/onboarding' = '/admin/login') {
   Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
   const waiting = await doorScansWaiting();
   const message =
@@ -30,7 +32,11 @@ export async function confirmSignOut() {
         } finally {
           // Nothing this account loaded may be shown to whoever signs in next.
           queryClient.clear();
-          router.replace('/admin/login');
+          if (then === '/onboarding') {
+            forgetPendingLink();
+            if (router.canDismiss()) router.dismissAll();
+          }
+          router.replace(then);
         }
       },
     },
@@ -42,14 +48,26 @@ type Props = {
   admin?: boolean;
 };
 
-/** The bottom of the Venue tab: support, the guest app, signing out, and for an admin the review screen. */
+/**
+ * Back to the guest side, still signed in: the host area is a screen on top of the guest tabs, so this
+ * closes it onto Me (where "Switch to host" was). Opened some other way (a push), the tabs replace it.
+ */
+export function switchToGuest() {
+  Haptics.selectionAsync();
+  router.dismissTo(routes.meTab);
+}
+
+/**
+ * The bottom of the Venue tab: support, the guest side, signing out, and for an admin the review screen.
+ * Only hosts and admins see the Venue tab; a door login has "Sign out" on the scanner and nothing else.
+ */
 export function AccountRows({ admin = false }: Props) {
   return (
     <View style={styles.rows}>
       {admin ? <PlainRow label="Platform review" onPress={() => router.push(routes.review)} /> : null}
       <PlainRow label="Help and support" onPress={() => emailSupport()} />
-      <PlainRow label="Back to the guest app" onPress={() => router.replace('/(tabs)')} />
-      <PlainRow label="Sign out" onPress={confirmSignOut} destructive />
+      <PlainRow label="Switch to guest" onPress={switchToGuest} />
+      <PlainRow label="Sign out" onPress={() => void confirmSignOut('/onboarding')} destructive />
     </View>
   );
 }

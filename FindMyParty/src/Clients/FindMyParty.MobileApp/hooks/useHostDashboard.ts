@@ -13,6 +13,8 @@ export function toCardStatus(status: string | undefined): HostPartyStatus {
       return 'soldout';
     case 'cancelled':
       return 'cancelled';
+    case 'inreview':
+      return 'review';
     default:
       return 'published';
   }

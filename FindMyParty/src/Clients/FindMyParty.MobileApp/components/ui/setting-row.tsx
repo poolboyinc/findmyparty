@@ -19,6 +19,8 @@ type Props = {
   variant?: Variant;
   /** Optional value at the end of the row. */
   value?: string;
+  /** Optional second line under the label, in the secondary colour. */
+  detail?: string | null;
 };
 
 const LABEL_COLOR: Record<Variant, string> = {
@@ -32,17 +34,30 @@ const LABEL_COLOR: Record<Variant, string> = {
  * background of its own: the parent is the solid block (`colors.surface`, rounded) and
  * puts a hairline between rows.
  */
-export function SettingRow({ label, onPress, sfSymbol, ionicon, showChevron = true, variant = 'default', value }: Props) {
+export function SettingRow({ label, onPress, sfSymbol, ionicon, showChevron = true, variant = 'default', value, detail }: Props) {
   const color = LABEL_COLOR[variant];
 
   return (
-    <PressableScale onPress={onPress} scaleTo={0.98} accessibilityRole="button" accessibilityLabel={label} style={styles.row}>
+    <PressableScale
+      onPress={onPress}
+      scaleTo={0.98}
+      accessibilityRole="button"
+      accessibilityLabel={detail ? `${label}, ${detail}` : label}
+      style={styles.row}
+    >
       {sfSymbol && ionicon ? (
         <View style={styles.icon}>
           <Icon sfSymbol={sfSymbol} ionicon={ionicon} size={20} color={variant === 'default' ? colors.labelSecondary : color} />
         </View>
       ) : null}
-      <Text style={[styles.label, { color }, variant === 'accent' && styles.labelAccent]}>{label}</Text>
+      {detail ? (
+        <View style={styles.texts}>
+          <Text style={[styles.labelText, { color }, variant === 'accent' && styles.labelAccent]}>{label}</Text>
+          <Text style={styles.detail}>{detail}</Text>
+        </View>
+      ) : (
+        <Text style={[styles.label, { color }, variant === 'accent' && styles.labelAccent]}>{label}</Text>
+      )}
       {value ? (
         <Text style={styles.value} numberOfLines={1}>
           {value}
@@ -71,6 +86,17 @@ const styles = StyleSheet.create({
   label: {
     ...typography.body,
     flex: 1,
+  },
+  texts: {
+    flex: 1,
+    gap: 2,
+  },
+  labelText: {
+    ...typography.body,
+  },
+  detail: {
+    ...typography.footnote,
+    color: colors.labelSecondary,
   },
   labelAccent: {
     fontWeight: '600',

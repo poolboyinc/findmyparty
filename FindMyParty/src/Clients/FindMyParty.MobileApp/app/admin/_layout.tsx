@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { Stack, router, useSegments } from 'expo-router';
+import { hostSignInRoute } from '@/services/lastSignIn';
 import { Loading } from '@/components/afterglow/state';
 import { hostAccessOf, hostRouteDecision, type HostAccess } from '@/components/host/host-access';
+import { keys } from '@/hooks/queries';
 import { authService } from '@/services/authService';
+import { queryClient } from '@/services/queryClient';
 import { colors } from '@/theme';
 
 /**
- * Host stack. Entry is `/admin/login` (via the 1.5s long-press on the welcome
- * logo). `/admin` resolves to the `(tabs)` group (Live, Parties, Scan, Promote,
+ * Host stack. Hosts come in from Me ("Switch to host", their own account); door logins through
+ * `/admin/login` ("Door staff sign in" on the welcome). `/admin` resolves to the `(tabs)` group (Live, Parties, Scan, Promote,
  * Venue): the post-login target. `party-bookings`, `door-staff` and `review`
  * push normally; `create` is presented as a modal, opened by the "+" in the
  * Parties header, so it slides up over the tabs rather than navigating away from
@@ -34,12 +37,24 @@ export default function AdminLayout() {
     if (onSignIn) return;
     let cancelled = false;
     setAccess(null);
-    authService
-      .getUserInfo()
-      .catch(() => null)
-      .then((info) => {
-        if (!cancelled) setAccess(hostAccessOf(info ? (info.roles ?? []) : null));
-      });
+    const read = () =>
+      authService
+        .getUserInfo()
+        .catch(() => null)
+        .then((info) => hostAccessOf(info ? (info.roles ?? []) : null));
+    void read().then(async (first) => {
+      let next = first;
+      if (first === 'guest') {
+        // Approved as a host since this session began: the token predates the role. Renew it once and
+        // read again before turning the user away. The host screens below re-read when `keys.me` changes.
+        const renewed = await authService.refresh().catch(() => false);
+        if (renewed) {
+          next = await read();
+          void queryClient.invalidateQueries({ queryKey: keys.me });
+        }
+      }
+      if (!cancelled) setAccess(next);
+    });
     return () => {
       cancelled = true;
     };
@@ -47,7 +62,7 @@ export default function AdminLayout() {
 
   const decision = access === null ? null : hostRouteDecision(access, segments);
   useEffect(() => {
-    if (decision === 'to-sign-in') router.replace('/admin/login');
+    if (decision === 'to-sign-in') void hostSignInRoute().then((to) => router.replace(to));
     else if (decision === 'to-scanner') router.replace('/admin/scan');
     else if (decision === 'not-for-guests') {
       Alert.alert('For hosts only', 'This part of FindMyParty is for venues and their door staff.', [
@@ -78,6 +93,7 @@ function HostStack() {
       <Stack.Screen name="party-bookings" />
       <Stack.Screen name="door-staff" />
       <Stack.Screen name="review" />
+      <Stack.Screen name="onboard-host" />
       <Stack.Screen name="create" options={{ presentation: 'modal' }} />
       <Stack.Screen name="edit" options={{ presentation: 'modal' }} />
       <Stack.Screen name="sign-artwork" options={{ presentation: 'modal' }} />

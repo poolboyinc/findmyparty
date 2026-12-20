@@ -142,7 +142,7 @@ export function ReportCard({ report }: { report: AdminReport }) {
   );
 }
 
-type ActionProps = {
+export type ActionProps = {
   label: string;
   onPress: () => void;
   tone?: 'plain' | 'primary' | 'danger';
@@ -150,7 +150,8 @@ type ActionProps = {
   busy?: boolean;
 };
 
-function Action({ label, onPress, tone = 'plain', disabled = false, busy = false }: ActionProps) {
+/** One of a review card's buttons: flat blocks side by side, the main one in the action colour. */
+export function Action({ label, onPress, tone = 'plain', disabled = false, busy = false }: ActionProps) {
   return (
     <PressableScale
       onPress={onPress}

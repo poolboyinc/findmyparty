@@ -13,6 +13,7 @@ import { PressableScale } from '@/components/afterglow/motion';
 import { Empty, Failed, Loading } from '@/components/afterglow/state';
 import { Display } from '@/components/afterglow/text';
 import { dayWord, euros, timeRange } from '@/components/host/format';
+import { SENT_FOR_REVIEW, isInReview } from '@/components/host/host-application';
 import { Icon } from '@/components/ui/icon';
 import { SwipeDeleteAction, SWIPE_DEFAULTS } from '@/components/ui/swipe-delete-action';
 import { keys } from '@/hooks/queries';
@@ -23,7 +24,7 @@ import { resolveMediaUrl } from '@/constants/api';
 import type { HostParty } from '@/types/api';
 import { colors, layout, radii, spacing } from '@/theme';
 
-type GroupKey = 'draft' | 'ahead' | 'past' | 'cancelled';
+type GroupKey = 'draft' | 'review' | 'ahead' | 'past' | 'cancelled';
 
 /** Past nights and cancelled parties shown before "Show all": the list grows every week. */
 const OLDER_SHOWN = 5;
@@ -37,14 +38,15 @@ type StatusGroup = {
 /** Where a party sits in the list. A published party that has ended is a past night. */
 function groupOf(party: HostParty, now: number): GroupKey {
   const status = toCardStatus(party.status);
-  if (status === 'draft' || status === 'cancelled') return status;
+  if (status === 'draft' || status === 'cancelled' || status === 'review') return status;
   return new Date(party.endsAt).getTime() <= now ? 'past' : 'ahead';
 }
 
-/** Drafts, then what is coming up (soonest first), then past nights (latest first), then cancelled. */
+/** Drafts, then parties in review, then what is coming up (soonest first), then past nights (latest first), then cancelled. */
 function groupParties(parties: HostParty[], now: number): StatusGroup[] {
   const groups: StatusGroup[] = [
     { key: 'draft', title: 'Drafts', items: [] },
+    { key: 'review', title: 'In review', items: [] },
     { key: 'ahead', title: 'Coming up', items: [] },
     { key: 'past', title: 'Past nights', items: [] },
     { key: 'cancelled', title: 'Cancelled', items: [] },
@@ -126,16 +128,19 @@ export default function ManagePartiesScreen() {
     (party: HostParty) =>
       withBusy(party.id, async () => {
         try {
-          await partyService.publishParty(party.id);
+          const said = await partyService.publishParty(party.id);
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           partyChanged(party.id);
           await refresh();
+          // A new host's party waits for an admin: say so, or the host wonders why guests cannot see it.
+          const status = said ?? client.getQueryData<HostParty[]>(keys.hostParties)?.find((p) => p.id === party.id)?.status;
+          if (isInReview(status)) Alert.alert(SENT_FOR_REVIEW.title, SENT_FOR_REVIEW.body);
         } catch (error) {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
           Alert.alert('Not published', errorText(error));
         }
       }),
-    [refresh, withBusy, partyChanged],
+    [refresh, withBusy, partyChanged, client],
   );
 
   const handleDeleteDraft = useCallback(
@@ -185,11 +190,19 @@ export default function ManagePartiesScreen() {
     [refresh, withBusy, partyChanged],
   );
 
-  // The "more" menu: a draft can be edited, published or deleted; a party still to come can have its
-  // line-up changed or be cancelled.
+  // The "more" menu: a draft can be edited, published or deleted; a party in review edited or deleted; a
+  // party still to come can have its line-up changed or be cancelled.
   const openActions = useCallback(
     (party: HostParty) => {
       if (busyRef.current.has(party.id)) return;
+      if (toCardStatus(party.status) === 'review') {
+        // Waiting for an admin: it can still change (and stays in review) or go.
+        chooseOption(party.title, ['Edit', 'Delete'], (index) => {
+          if (index === 0) handleEdit(party);
+          else handleDeleteDraft(party);
+        });
+        return;
+      }
       if (toCardStatus(party.status) === 'draft') {
         chooseOption(party.title, ['Edit', 'Publish', 'Delete draft'], (index) => {
           if (index === 0) handleEdit(party);
@@ -290,7 +303,7 @@ type PartyRowProps = {
 };
 
 /**
- * One party: its card, with a swipe to delete (a draft) or cancel (a party still to come).
+ * One party: its card, with a swipe to delete (a draft, or one in review) or cancel (a party still to come).
  * A cancelled party or a past night only opens.
  */
 function PartyRow({ party, past, highlighted, busy, onOpen, onMore, onDelete, onCancel }: PartyRowProps) {
@@ -315,7 +328,8 @@ function PartyRow({ party, past, highlighted, busy, onOpen, onMore, onDelete, on
 
   if (status === 'cancelled' || past) return card;
 
-  const isDraft = status === 'draft';
+  // A party in review is not live yet: like a draft, it is deleted rather than cancelled.
+  const isDraft = status === 'draft' || status === 'review';
   return (
     <ReanimatedSwipeable
       friction={SWIPE_DEFAULTS.friction}

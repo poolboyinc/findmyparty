@@ -21,14 +21,19 @@ const HIGHLIGHT_POP_SCALE = 1.03;
 // purple. We can't interpolate toward `colors.brand.tintBg` (rgba .15 alpha): the
 // opaque card would go translucent at peak and the screen bg would bleed through.
 
-export type HostPartyStatus = 'draft' | 'published' | 'soldout' | 'cancelled';
+/** `review`: published by a new host and waiting for an admin before guests see it. */
+export type HostPartyStatus = 'draft' | 'published' | 'soldout' | 'cancelled' | 'review';
 
 type StatusBadgeProps = {
   status: HostPartyStatus;
 };
 
-/** A party's state as a solid block: lime once guests can take passes, white for a draft. Cancelled is plain red text. */
+/**
+ * A party's state as a solid block: lime once guests can take passes, white for a draft. Cancelled is plain
+ * red text. A party in review has no block: the card says it in words under the title.
+ */
 export function StatusBadge({ status }: StatusBadgeProps) {
+  if (status === 'review') return null;
   if (status === 'cancelled') {
     return (
       <Text style={styles.cancelled} accessibilityLabel="Status: Cancelled">
@@ -60,6 +65,9 @@ type Props = {
   /** Set true when this card was just created/updated: it is highlighted once. */
   isNew?: boolean;
 };
+
+/** Said under the title of a party waiting for review. */
+export const IN_REVIEW_LINE = 'In review. Usually within a day.';
 
 /**
  * One of the host's parties in the Parties tab: poster, state, when, and how many passes are out.
@@ -97,7 +105,7 @@ export function HostPartyCard({ imageUrl, title, status, when, lineup, passesOut
         onPress={onPress}
         scaleTo={0.98}
         accessibilityRole="button"
-        accessibilityLabel={[title, lineup, when, meta].filter(Boolean).join(', ')}
+        accessibilityLabel={[title, status === 'review' && IN_REVIEW_LINE, lineup, when, meta].filter(Boolean).join(', ')}
         accessibilityHint="Opens the bookings for this party"
       >
         <Animated.View style={[styles.card, highlightStyle]}>
@@ -112,6 +120,7 @@ export function HostPartyCard({ imageUrl, title, status, when, lineup, passesOut
             <Display size="sm" numberOfLines={2}>
               {title}
             </Display>
+            {status === 'review' ? <Text style={styles.review}>{IN_REVIEW_LINE}</Text> : null}
             {lineup ? (
               <Text style={styles.lineup} numberOfLines={2}>
                 {lineup}
@@ -182,6 +191,11 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
     paddingBottom: spacing.base,
     gap: spacing.xs,
+  },
+  review: {
+    ...typography.subheadline,
+    fontWeight: '600',
+    color: colors.label,
   },
   lineup: {
     ...typography.subheadline,

@@ -42,10 +42,11 @@ const BROWSE_ROUTES = ['(tabs)', 'party', 'venue', 'friends'];
 let lastSignedIn: boolean | null = null;
 
 /**
- * Links that are opened from outside and need an account (`invite/[handle]`, `guest-pass/[token]`).
+ * Links that are opened from outside and need an account (`invite/[handle]`, `guest-pass/[token]`, and
+ * `host-apply` from a push about an application).
  * A signed-out user goes to the welcome first and is brought back here after signing in.
  */
-const RETURN_ROUTES = ['invite', 'guest-pass'];
+const RETURN_ROUTES = ['invite', 'guest-pass', 'host-apply'];
 
 /**
  * Redirects unauthenticated users away from protected routes.
@@ -170,6 +171,7 @@ export default function RootLayout() {
             <Stack.Screen name="guest-pass/[token]" options={{ headerShown: false, animation: 'slide_from_right' }} />
             <Stack.Screen name="night/[date]" options={{ headerShown: false, animation: 'slide_from_right' }} />
             <Stack.Screen name="recap/[token]" options={{ headerShown: false, animation: 'slide_from_right' }} />
+            <Stack.Screen name="host-apply" options={{ headerShown: false, animation: 'slide_from_right' }} />
             <Stack.Screen name="perk/[id]" options={{ headerShown: false, presentation: 'modal' }} />
             <Stack.Screen name="admin" options={{ headerShown: false }} />
           </Stack>

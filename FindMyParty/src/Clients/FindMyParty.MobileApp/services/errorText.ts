@@ -48,6 +48,11 @@ const BY_CODE: Record<string, string> = {
   sign_not_pending: 'This sign is not waiting for review.',
   batch_too_big: 'Too many scans waiting. They go in smaller groups.',
   sign_running: 'A sign that is already up cannot be cancelled here.',
+
+  // Host applications and party review.
+  already_host: 'You already host a venue.',
+  application_pending: 'Your application is already in review.',
+  application_closed: 'This application was already decided.',
   // `referrer_unknown`, `referrer_late` and `referrer_self` are never shown, so they have no sentence.
 };
 

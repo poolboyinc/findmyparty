@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useMe } from '@/hooks/queries';
 import { authService } from '@/services/authService';
 import { hostAccessOf } from './host-access';
 
@@ -10,6 +11,8 @@ import { hostAccessOf } from './host-access';
  */
 export function useHostGate({ allowDoor = false }: { allowDoor?: boolean } = {}): boolean {
   const [allowed, setAllowed] = useState(false);
+  // Read the token again when the session is renewed (a host approved since signing in gets the role then).
+  const renewedAt = useMe().dataUpdatedAt;
 
   useEffect(() => {
     let cancelled = false;
@@ -24,7 +27,7 @@ export function useHostGate({ allowDoor = false }: { allowDoor?: boolean } = {})
     return () => {
       cancelled = true;
     };
-  }, [allowDoor]);
+  }, [allowDoor, renewedAt]);
 
   return allowed;
 }

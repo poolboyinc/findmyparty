@@ -1,5 +1,6 @@
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { router, useSegments } from 'expo-router';
+import { hostSignInRoute } from '@/services/lastSignIn';
 import { colors, spacing, typography } from '@/theme';
 import { ApiError } from '@/services/api';
 import { errorText } from '@/services/errorText';
@@ -32,7 +33,7 @@ export function Failed({ error, onRetry }: FailedProps) {
   const inHostArea = segments[0] === 'admin';
 
   const signIn = () => {
-    if (inHostArea) router.replace('/admin/login');
+    if (inHostArea) void hostSignInRoute().then((to) => router.replace(to));
     else askToSignIn();
   };
 
