@@ -125,6 +125,68 @@ public class DemoSeedTests(TestApp app)
     }
 
     [Fact]
+    public async Task A_demo_venue_claimed_for_a_real_host_is_never_touched_by_the_refresh_again()
+    {
+        var database = NewDatabase();
+        using var seeded = Seeded(database);
+        var anonymous = seeded.CreateClient(); // starts it: the demo city is there
+
+        async Task<HttpClient> SignedInAsync(string? role = null)
+        {
+            var email = $"u{Guid.NewGuid():N}@example.test";
+            (await anonymous.PostAsJsonAsync("/api/auth/register", new { userName = "u" + Guid.NewGuid().ToString("N")[..12], email, password = Actor.DefaultPassword })).EnsureSuccessStatusCode();
+            if (role is not null)
+            {
+                using var scope = seeded.Services.CreateScope();
+                var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+                await users.AddToRoleAsync((await users.FindByEmailAsync(email))!, role);
+            }
+            var tokens = await (await anonymous.PostAsJsonAsync("/api/auth/login", new { email, password = Actor.DefaultPassword })).Content.ReadFromJsonAsync<LoginResponse>();
+            var client = seeded.CreateClient();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens!.AccessToken);
+            return client;
+        }
+
+        var admin = await SignedInAsync(Roles.Admin);
+        var applicant = await SignedInAsync();
+        Guid kula;
+        using (var scope = seeded.Services.CreateScope())
+            kula = await scope.ServiceProvider.GetRequiredService<AppDbContext>().VenueProfiles.Where(v => v.VenueName == "Kula").Select(v => v.Id).SingleAsync();
+        var applied = await applicant.PostAsJsonAsync("/api/host-applications",
+            new { venueName = "Kula Rooftop Bar", latitude = 42.4412, longitude = 19.2649, role = "owner", phone = "+382 67 000 000" });
+        var application = (await applied.Content.ReadFromJsonAsync<FindMyParty.Api.Hosting.HostApplicationDto>())!;
+        (await admin.PostAsJsonAsync($"/api/admin/host-applications/{application.Id}/approve", new { claimVenueId = kula })).EnsureSuccessStatusCode();
+
+        VenueProfile before;
+        using (var scope = seeded.Services.CreateScope())
+            before = await scope.ServiceProvider.GetRequiredService<AppDbContext>().VenueProfiles.AsNoTracking().SingleAsync(v => v.Id == kula);
+
+        // The half-hourly refresh, twice, and a restart.
+        using (var scope = seeded.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<DemoSeeder>().EnsureAsync(null, CancellationToken.None, grantOwnerRoles: false);
+            await scope.ServiceProvider.GetRequiredService<DemoSeeder>().EnsureAsync(null, CancellationToken.None, grantOwnerRoles: false);
+        }
+        using var restarted = Seeded(database);
+        var venues = await restarted.CreateClient().GetFromJsonAsync<List<VenueSummary>>("/api/venues?pageSize=100");
+
+        using var check = restarted.Services.CreateScope();
+        var db = check.ServiceProvider.GetRequiredService<AppDbContext>();
+        var after = await db.VenueProfiles.AsNoTracking().SingleAsync(v => v.Id == kula);
+        Assert.Equal((before.UserId, "Kula Rooftop Bar", before.Latitude, before.Longitude, before.Address, before.Footprint),
+            (after.UserId, after.VenueName, after.Latitude, after.Longitude, after.Address, after.Footprint));
+        Assert.False(await db.Parties.AnyAsync(p => p.VenueId == kula), "the demo gives the real venue no parties");
+        Assert.False(await db.Set<FindMyParty.Api.Signs.SignBooking>().AnyAsync(b => b.VenueId == kula
+            && (b.Status == FindMyParty.Api.Signs.SignBooking.Approved || b.Status == FindMyParty.Api.Signs.SignBooking.PendingReview)));
+        Assert.False(await db.Set<FindMyParty.Api.Glow.VenuePerk>().AnyAsync(p => p.VenueId == kula));
+        Assert.Equal(1, await db.VenueProfiles.CountAsync(v => v.VenueName == "Kula" || v.Id == kula)); // not made again beside it
+        // The rest of the demo city carries on.
+        Assert.Equal(7, venues!.Count);
+        Assert.All(venues.Where(v => v.Id != kula), v => Assert.NotNull(v.PartyId));
+        Assert.Null(venues.Single(v => v.Id == kula).PartyId);
+    }
+
+    [Fact]
     public async Task Without_demo_mode_nothing_is_added()
     {
         using var plain = app.With(new() { ["ConnectionStrings:DefaultConnection"] = app.ConnectionStringFor(NewDatabase()) });

@@ -41,4 +41,10 @@ public class ApplicationUser : IdentityUser
     public string? ReferredByUserId { get; set; }
     /// <summary>When whoever invited them was paid for their first night. Claimed once, in the database (GlowService).</summary>
     public DateTime? ReferralPaidAt { get; set; }
+
+    /// <summary>
+    /// The host's parties an admin let through. A new host's parties wait for review until this reaches
+    /// PartyReview.TrustedAfter; it never goes down, so a trusted host stays trusted.
+    /// </summary>
+    public int PartiesApproved { get; set; }
 }

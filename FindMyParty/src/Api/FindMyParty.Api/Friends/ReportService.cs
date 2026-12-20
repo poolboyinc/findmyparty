@@ -174,7 +174,7 @@ public class ReportService(AppDbContext db, People people, TimeProvider time, Re
                 var party = await db.Parties.FirstOrDefaultAsync(p => p.Id == id, ct);
                 if (party is null || party.IsDeleted) return;
                 // Guests holding passes hear it was cancelled; then it is gone from every list and page.
-                if (party.Status is PartyStatus.Draft or PartyStatus.Published && party.EndsAt > Now)
+                if (Party.CanCancel(party.Status) && party.EndsAt > Now)
                     await cancellation.CancelAsync(party, ct);
                 party.Delete();
                 await db.SaveChangesAsync(ct);

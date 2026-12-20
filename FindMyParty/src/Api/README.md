@@ -59,6 +59,19 @@ or, with your own Postgres:
 
 The database schema is created on first start. Data from the old three databases is not migrated.
 
+## Hosts: applications and party review
+
+- `POST /api/host-applications` (signed in): apply to host one venue. `GET /api/host-applications/mine`: the latest one (204 when none).
+  Admins get a `host_application_filed` push (and a mail to `Bootstrap__AdminEmail` when mail is set up).
+- Admin: `GET /api/admin/host-applications?status=pending|approved|rejected`, `POST …/{id}/approve` (body `{ claimVenueId? }`:
+  hand a demo venue over instead of making a new one) and `POST …/{id}/reject` (body `{ reason }`). Approving adds the Host role
+  to the applicant's own account. A claimed demo venue loses its demo parties, signs, perk switches and door logins, and the
+  demo refresh never touches it again.
+- Admin: `GET /api/admin/users?q=` finds someone to onboard by hand with `POST /api/hosts/{userId}`.
+- A new host's first two parties wait for review: publishing sets status `InReview` (seen by the host and admins only).
+  Admin: `GET /api/admin/parties/review`, `POST /api/admin/parties/{id}/approve`, `POST /api/admin/parties/{id}/reject` (body `{ reason }`).
+  Admins and demo hosts are never held; hosts who were live before this existed count as already approved (migration `HostApplications`).
+
 ## Pages
 
 `/privacy`, `/terms` and `/support` are the legal pages App Store Connect links to (text in `Legal/LegalText.cs`, a draft to be reviewed with a lawyer).

@@ -82,6 +82,7 @@ public class HolidayDemoSeed(AppDbContext db, TimeProvider time) : IDemoSeed
 
         foreach (var night in Season)
         {
+            if (!demo.Has(night.Slug)) continue;
             var startLocal = new DateTime(night.Month == 1 ? year + 1 : year, night.Month, night.Day, night.StartHour, 0, 0, DateTimeKind.Unspecified);
             var start = CityClock.Utc(startLocal, City.Default);
             var end = start.AddHours(night.Hours);

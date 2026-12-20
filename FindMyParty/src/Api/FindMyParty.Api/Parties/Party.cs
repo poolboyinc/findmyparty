@@ -6,7 +6,9 @@ public enum PartyStatus
     Published = 1,
     Cancelled = 2,
     /// <summary>No longer set. "Sold out" is derived from TicketsSold and Capacity. Kept so stored values stay readable.</summary>
-    SoldOut = 3
+    SoldOut = 3,
+    /// <summary>Published by a host whose first parties FindMyParty checks: seen by its host and the admins only until approved.</summary>
+    InReview = 4
 }
 
 public class Party
@@ -37,6 +39,8 @@ public class Party
     public int? AgeLimit { get; private set; }
     /// <summary>How long after the start a pass is held for its guest.</summary>
     public int HoldMinutes { get; private set; } = DefaultHoldMinutes;
+    /// <summary>When the host last sent it for review (InReview); null if it never was.</summary>
+    public DateTime? ReviewRequestedAt { get; private set; }
 
     public const int DefaultHoldMinutes = 90;
 
@@ -54,9 +58,10 @@ public class Party
         Apply(r);
     }
 
+    /// <summary>A draft, or a party waiting for review (it stays in review, and the admin sees the new version).</summary>
     public void Update(PartyRequest r)
     {
-        if (Status != PartyStatus.Draft) throw new InvalidOperationException("Only draft parties can be edited.");
+        if (Status is not (PartyStatus.Draft or PartyStatus.InReview)) throw new InvalidOperationException("Only draft parties can be edited.");
         Apply(r);
     }
 
@@ -88,20 +93,49 @@ public class Party
 
     public void Publish(DateTime? now = null)
     {
+        CheckPublishable(now);
+        Status = PartyStatus.Published;
+    }
+
+    /// <summary>The same checks as publishing, but it waits for an admin (InReview) instead of going live.</summary>
+    public void SubmitForReview(DateTime now)
+    {
+        CheckPublishable(now);
+        Status = PartyStatus.InReview;
+        ReviewRequestedAt = now;
+    }
+
+    private void CheckPublishable(DateTime? now)
+    {
         if (Status != PartyStatus.Draft) throw new InvalidOperationException("Party must be draft to publish.");
         if (StartsAt <= (now ?? DateTime.UtcNow)) throw new InvalidOperationException("Party must start in the future.");
+    }
+
+    /// <summary>An admin let it through: it goes live.</summary>
+    public void ApproveReview()
+    {
+        if (Status != PartyStatus.InReview) throw new InvalidOperationException("Party is not waiting for review.");
         Status = PartyStatus.Published;
+    }
+
+    /// <summary>An admin sent it back: a draft again, for the host to change and publish once more.</summary>
+    public void RejectReview()
+    {
+        if (Status != PartyStatus.InReview) throw new InvalidOperationException("Party is not waiting for review.");
+        Status = PartyStatus.Draft;
     }
 
     /// <summary>Publishes without the "must start in the future" rule. For demo data, which needs parties that are already on.</summary>
     internal void PublishNow() => Status = PartyStatus.Published;
 
-    /// <summary>Only a draft or a published party can be cancelled (PartyCancellation also checks it has not ended).</summary>
+    /// <summary>Only a draft, published or in-review party can be cancelled (PartyCancellation also checks it has not ended).</summary>
     public void Cancel()
     {
-        if (Status is not (PartyStatus.Draft or PartyStatus.Published)) throw new InvalidOperationException("Only a draft or published party can be cancelled.");
+        if (!CanCancel(Status)) throw new InvalidOperationException("Only a draft or published party can be cancelled.");
         Status = PartyStatus.Cancelled;
     }
+    public static bool CanCancel(PartyStatus status) => status is PartyStatus.Draft or PartyStatus.Published or PartyStatus.InReview;
+
     public void Delete() => IsDeleted = true;
 
     /// <summary>

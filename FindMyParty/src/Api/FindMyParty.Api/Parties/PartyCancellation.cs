@@ -6,8 +6,8 @@ using Microsoft.EntityFrameworkCore;
 namespace FindMyParty.Api.Parties;
 
 /// <summary>
-/// Cancelling a party: by its host, or by the platform admin taking content down. Only a draft or published party that
-/// has not ended. Bookings with nobody inside are cancelled and their spots and guest passes go back; a booking whose
+/// Cancelling a party: by its host, or by the platform admin taking content down. Only a draft, published or in-review party
+/// that has not ended. Bookings with nobody inside are cancelled and their spots and guest passes go back; a booking whose
 /// guests are already inside is left alone. Bookers and guest-pass holders hear about it ("party_cancelled").
 /// </summary>
 public class PartyCancellation(AppDbContext db, INotifier notifier, TimeProvider time, ILogger<PartyCancellation> logger)
@@ -15,7 +15,7 @@ public class PartyCancellation(AppDbContext db, INotifier notifier, TimeProvider
     public async Task CancelAsync(Party party, CancellationToken ct = default)
     {
         var now = time.GetUtcNow().UtcDateTime;
-        if (party.Status is not (PartyStatus.Draft or PartyStatus.Published))
+        if (!Party.CanCancel(party.Status))
             throw ApiException.Conflict("This party was cancelled.", "party_cancelled");
         if (party.EndsAt <= now) throw ApiException.Conflict("This party is over.", "party_over");
 

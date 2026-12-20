@@ -23,6 +23,22 @@ public class DoorDemoSeed(AppDbContext db, UserManager<ApplicationUser> users, D
 
     public async Task SeedAsync(DemoContext demo, CancellationToken ct)
     {
+        if (demo.Has("monkey")) await MonkeyDoorsAsync(demo, ct);
+
+        // What each demo scan collected: entry for everyone let in (demo bookings carry no perk).
+        var venueIds = demo.VenueSlugs.Select(demo.VenueId).ToList();
+        var parties = await db.Parties.Where(p => p.VenueId != null && venueIds.Contains(p.VenueId.Value) && p.Price > 0)
+            .Select(p => new { p.Id, p.Price }).ToListAsync(ct);
+        foreach (var party in parties)
+        {
+            var price = party.Price;
+            await db.CheckIns.Where(c => c.PartyId == party.Id && c.AmountDue == 0)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.AmountDue, c => c.Admitted * price), ct);
+        }
+    }
+
+    private async Task MonkeyDoorsAsync(DemoContext demo, CancellationToken ct)
+    {
         var monkey = demo.VenueId("monkey");
         var password = config["Seed:DoorPassword"];
         var doorUsers = new List<Guid>();
@@ -53,17 +69,6 @@ public class DoorDemoSeed(AppDbContext db, UserManager<ApplicationUser> users, D
             var (doorName, byUserId) = (Doors[door].DoorName, doorUsers[door]);
             await db.CheckIns.Where(c => ids.Contains(c.Id))
                 .ExecuteUpdateAsync(s => s.SetProperty(c => c.DoorName, doorName).SetProperty(c => c.ByUserId, byUserId), ct);
-        }
-
-        // What each demo scan collected: entry for everyone let in (demo bookings carry no perk).
-        var venueIds = demo.VenueSlugs.Select(demo.VenueId).ToList();
-        var parties = await db.Parties.Where(p => p.VenueId != null && venueIds.Contains(p.VenueId.Value) && p.Price > 0)
-            .Select(p => new { p.Id, p.Price }).ToListAsync(ct);
-        foreach (var party in parties)
-        {
-            var price = party.Price;
-            await db.CheckIns.Where(c => c.PartyId == party.Id && c.AmountDue == 0)
-                .ExecuteUpdateAsync(s => s.SetProperty(c => c.AmountDue, c => c.Admitted * price), ct);
         }
     }
 }

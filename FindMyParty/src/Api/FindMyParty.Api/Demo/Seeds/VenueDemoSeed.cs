@@ -63,6 +63,7 @@ public class VenueDemoSeed(AppDbContext db) : IDemoSeed
     {
         foreach (var look in Looks)
         {
+            if (!demo.Has(look.Slug)) continue; // a real venue now: its building and history are its own
             var venueId = demo.VenueId(look.Slug);
             await db.VenueProfiles.Where(v => v.Id == venueId).ExecuteUpdateAsync(s => s
                 .SetProperty(v => v.Kind, look.Kind)

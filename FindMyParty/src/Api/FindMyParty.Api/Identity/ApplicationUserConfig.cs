@@ -18,5 +18,6 @@ public class ApplicationUserConfig : IEntityTypeConfiguration<ApplicationUser>
         u.Property(x => x.NotifyVenues).HasDefaultValue(true);
         u.Property(x => x.NotifyFriends).HasDefaultValue(true);
         u.Property(x => x.NotifyNights).HasDefaultValue(true);
+        u.Property(x => x.PartiesApproved).HasDefaultValue(0);
     }
 }

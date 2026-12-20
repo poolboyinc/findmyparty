@@ -17,7 +17,7 @@ public class PartyPages(AppDbContext db, SharePage share) : ControllerBase
         if (!Guid.TryParse(id, out var partyId)) return SharePage.Result(share.NotFound(), StatusCodes.Status404NotFound);
         var party = await (
             from p in db.Parties
-            where p.Id == partyId && !p.IsDeleted && p.Status != PartyStatus.Draft
+            where p.Id == partyId && !p.IsDeleted && p.Status != PartyStatus.Draft && p.Status != PartyStatus.InReview
             join v in db.VenueProfiles on p.VenueId equals (Guid?)v.Id into venues
             from v in venues.DefaultIfEmpty()
             select new { p.Id, p.Title, p.StartsAt, p.Price, p.ImageUrl, VenueName = (string?)v.VenueName, City = (string?)v.CitySlug })

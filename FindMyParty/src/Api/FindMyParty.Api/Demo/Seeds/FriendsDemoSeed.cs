@@ -57,6 +57,7 @@ public class FriendsDemoSeed(AppDbContext db, IConfiguration config) : IDemoSeed
     /// <summary>A one-guest pass at the venue's running party, scanned in a while ago, unless that guest already has it.</summary>
     private async Task ScanInAsync(DemoContext demo, string handle, string venue, int index, CancellationToken ct)
     {
+        if (!demo.Has(venue)) return; // a real venue now
         Guid partyId;
         try { partyId = demo.RunningPartyId(venue); }
         catch (KeyNotFoundException) { return; } // nothing on there right now

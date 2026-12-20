@@ -101,10 +101,15 @@ public class TestApp : WebApplicationFactory<Program>, IAsyncLifetime
         return await ActorFromAsync(response, email);
     }
 
-    public async Task<Actor> HostAsync() => await WithRolesAsync(Roles.Host, withVenue: true);
+    /// <summary>
+    /// A host with a venue whose parties go live at once, as if two of theirs had been approved already
+    /// (PartyReview.TrustedAfter). NewHostAsync is a host whose parties still wait for review.
+    /// </summary>
+    public async Task<Actor> HostAsync() => await WithRolesAsync(Roles.Host, withVenue: true, partiesApproved: Hosting.PartyReview.TrustedAfter);
+    public async Task<Actor> NewHostAsync() => await WithRolesAsync(Roles.Host, withVenue: true);
     public async Task<Actor> AdminAsync() => await WithRolesAsync(Roles.Admin, withVenue: false);
 
-    private async Task<Actor> WithRolesAsync(string role, bool withVenue)
+    private async Task<Actor> WithRolesAsync(string role, bool withVenue, int partiesApproved = 0)
     {
         var actor = await UserAsync();
         using (var scope = Services.CreateScope())
@@ -112,6 +117,11 @@ public class TestApp : WebApplicationFactory<Program>, IAsyncLifetime
             var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
             var user = await users.FindByIdAsync(actor.Id.ToString());
             await users.AddToRoleAsync(user!, role);
+            if (partiesApproved > 0)
+            {
+                user!.PartiesApproved = partiesApproved;
+                await users.UpdateAsync(user);
+            }
             if (withVenue)
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

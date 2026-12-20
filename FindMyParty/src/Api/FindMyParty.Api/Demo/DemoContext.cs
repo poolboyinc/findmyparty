@@ -30,8 +30,14 @@ public class DemoContext
     /// <summary>The moment this round of seeding started (UTC). Use it instead of asking the clock again.</summary>
     public DateTime Now { get; }
 
-    /// <summary>The seven demo venues, in the order they are listed in DemoSeeder.</summary>
+    /// <summary>
+    /// The demo venues still run by the demo, in the order they are listed in DemoSeeder. One an admin handed to a real
+    /// venue is left out, and every other member throws for it: a seed checks Has(slug) before touching a venue by name.
+    /// </summary>
     public IReadOnlyList<string> VenueSlugs { get; }
+
+    /// <summary>False for a demo venue that now belongs to a real venue (or does not exist): leave it alone.</summary>
+    public bool Has(string slug) => _hosts.ContainsKey(slug);
 
     public Guid VenueId(string slug) => DemoSeeder.VenueIdFor(Known(slug));
 

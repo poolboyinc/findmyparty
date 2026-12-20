@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using FindMyParty.Api.Bookings;
 using FindMyParty.Api.Data;
+using FindMyParty.Api.Hosting;
 using FindMyParty.Api.Identity;
 using FindMyParty.Api.Parties;
 using Microsoft.AspNetCore.Identity;
@@ -64,9 +65,11 @@ public class DemoSeeder(AppDbContext db, UserManager<ApplicationUser> users, IEn
     {
         var now = time.GetUtcNow().UtcDateTime;
         var guests = await EnsureGuestsAsync(ct);
+        var released = await ReleasedVenueIdsAsync(ownerEmail, ct);
         foreach (var v in Venues)
         {
             var venueId = VenueIdFor(v.Slug);
+            if (released.Contains(venueId)) continue; // a real venue now: never re-created, moved or given parties
             var hostUserId = await db.VenueProfiles.Where(p => p.Id == venueId).Select(p => p.UserId).FirstOrDefaultAsync(ct)
                              ?? await CreateVenueAsync(v, venueId, ct);
             var hostId = Guid.Parse(hostUserId);
@@ -79,16 +82,41 @@ public class DemoSeeder(AppDbContext db, UserManager<ApplicationUser> users, IEn
                 await AddUpcomingPartiesAsync(v, venueId, hostId, now, ct);
         }
 
-        var ownerId = string.IsNullOrWhiteSpace(ownerEmail) ? null : await MakeOwnerAsync(ownerEmail, grantOwnerRoles, ct);
+        var ownerId = string.IsNullOrWhiteSpace(ownerEmail) ? null : await MakeOwnerAsync(ownerEmail, grantOwnerRoles, released, ct);
 
         // Each feature's part, lowest Order first. Every one starts with a clean context and reads what it needs itself.
-        var demo = await ContextAsync(now, guests, ownerId, ct);
+        var demo = await ContextAsync(now, guests, ownerId, released, ct);
         foreach (var seed in seeds.OrderBy(s => s.Order).ThenBy(s => s.GetType().FullName, StringComparer.Ordinal))
         {
             db.ChangeTracker.Clear();
             await seed.SeedAsync(demo, ct);
         }
     }
+
+    /// <summary>
+    /// Demo venues that are no longer demo: one an admin handed to a real venue when approving its host application
+    /// (HostApplication.ClaimedVenueId), or one that belongs to anyone other than a demo account or the owner
+    /// (Seed:OwnerEmail). Neither the base seed nor any feature seed touches them again.
+    /// </summary>
+    public async Task<HashSet<Guid>> ReleasedVenueIdsAsync(string? ownerEmail, CancellationToken ct = default)
+    {
+        var venueIds = Venues.Select(v => VenueIdFor(v.Slug)).ToList();
+        var claimed = await db.Set<HostApplication>()
+            .Where(a => a.ClaimedVenueId != null && venueIds.Contains(a.ClaimedVenueId.Value))
+            .Select(a => a.ClaimedVenueId!.Value).ToListAsync(ct);
+
+        var ownerKey = string.IsNullOrWhiteSpace(ownerEmail) ? null : users.NormalizeEmail(ownerEmail.Trim());
+        var demoSuffix = "@" + EmailDomain.ToUpperInvariant();
+        var notDemo = await (
+            from v in db.VenueProfiles
+            join u in db.Users on v.UserId equals u.Id
+            where venueIds.Contains(v.Id) && !u.NormalizedEmail!.EndsWith(demoSuffix) && (ownerKey == null || u.NormalizedEmail != ownerKey)
+            select v.Id).ToListAsync(ct);
+        return claimed.Concat(notDemo).ToHashSet();
+    }
+
+    /// <summary>True for an address of a demo account (a demo host or guest), which nobody can sign in to.</summary>
+    public static bool IsDemoEmail(string? email) => email is not null && email.EndsWith("@" + EmailDomain, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The 24 demo guests as real accounts without a password. Creates the ones that are missing.</summary>
     private async Task<List<DemoGuest>> EnsureGuestsAsync(CancellationToken ct)
@@ -123,9 +151,9 @@ public class DemoSeeder(AppDbContext db, UserManager<ApplicationUser> users, IEn
     }
 
     /// <summary>What the base seed made, for the feature seeds: who runs each venue, what is on and what is coming.</summary>
-    private async Task<DemoContext> ContextAsync(DateTime now, List<DemoGuest> guests, Guid? ownerId, CancellationToken ct)
+    private async Task<DemoContext> ContextAsync(DateTime now, List<DemoGuest> guests, Guid? ownerId, HashSet<Guid> released, CancellationToken ct)
     {
-        var slugs = Venues.ToDictionary(v => VenueIdFor(v.Slug), v => v.Slug);
+        var slugs = Venues.Where(v => !released.Contains(VenueIdFor(v.Slug))).ToDictionary(v => VenueIdFor(v.Slug), v => v.Slug);
         var venueIds = slugs.Keys.ToList();
         var hosts = await db.VenueProfiles.Where(p => venueIds.Contains(p.Id)).Select(p => new { p.Id, p.UserId }).ToListAsync(ct);
         var parties = await db.Parties
@@ -136,7 +164,7 @@ public class DemoSeeder(AppDbContext db, UserManager<ApplicationUser> users, IEn
 
         return new DemoContext(
             now,
-            Venues.Select(v => v.Slug).ToList(),
+            Venues.Select(v => v.Slug).Where(slugs.ContainsValue).ToList(),
             hosts.ToDictionary(h => slugs[h.Id], h => Guid.Parse(h.UserId)),
             // The newest of the parties that are on, should an older one still be running beside it.
             parties.Where(p => p.StartsAt <= now).GroupBy(p => p.VenueId).ToDictionary(g => slugs[g.Key], g => g.Last().Id),
@@ -257,7 +285,7 @@ public class DemoSeeder(AppDbContext db, UserManager<ApplicationUser> users, IEn
     /// The owner becomes Admin and Host, and takes over the first demo venue so they can try the host side.
     /// Returns the owner's id, or null while that account does not exist.
     /// </summary>
-    private async Task<Guid?> MakeOwnerAsync(string email, bool grantRoles, CancellationToken ct)
+    private async Task<Guid?> MakeOwnerAsync(string email, bool grantRoles, HashSet<Guid> released, CancellationToken ct)
     {
         var owner = await users.FindByEmailAsync(email);
         if (owner is null)
@@ -278,6 +306,7 @@ public class DemoSeeder(AppDbContext db, UserManager<ApplicationUser> users, IEn
         if (await db.VenueProfiles.AnyAsync(p => p.UserId == owner.Id, ct)) return ownerId;
 
         var venueId = VenueIdFor(Venues[0].Slug);
+        if (released.Contains(venueId)) return ownerId; // handed to a real venue: not the demo's to give
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.VenueProfiles.Where(p => p.Id == venueId).ExecuteUpdateAsync(s => s.SetProperty(p => p.UserId, owner.Id), ct);
         await db.Parties.Where(p => p.VenueId == venueId).ExecuteUpdateAsync(s => s.SetProperty(p => p.HostId, ownerId), ct);

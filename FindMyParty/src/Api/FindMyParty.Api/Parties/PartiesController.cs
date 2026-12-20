@@ -2,6 +2,7 @@ using FindMyParty.Api.Bookings;
 using FindMyParty.Api.Cities;
 using FindMyParty.Api.Common;
 using FindMyParty.Api.Data;
+using FindMyParty.Api.Hosting;
 using FindMyParty.Api.Identity;
 using FindMyParty.Api.Storage;
 using Microsoft.AspNetCore.Authorization;
@@ -13,7 +14,7 @@ namespace FindMyParty.Api.Parties;
 [ApiController]
 [Route("api/parties")]
 public class PartiesController(AppDbContext db, IImageStorage images, PartyReader reader, PassService passes, Enrichers enrich,
-    PartyPublisher publisher, PartyCancellation cancellation, TimeProvider time) : ControllerBase
+    PartyReview review, PartyCancellation cancellation, TimeProvider time) : ControllerBase
 {
     [Authorize(Roles = Roles.Host)]
     [HttpPost]
@@ -38,7 +39,8 @@ public class PartiesController(AppDbContext db, IImageStorage images, PartyReade
     public async Task<IActionResult> Update(Guid id, [FromBody] PartyRequest request)
     {
         var party = await OwnedPartyAsync(id);
-        if (party.Status != PartyStatus.Draft) return BadRequest("Only draft parties can be edited.");
+        // A party waiting for review can still be changed; it stays in review and the admin sees the new version.
+        if (party.Status is not (PartyStatus.Draft or PartyStatus.InReview)) return BadRequest("Only draft parties can be edited.");
         party.Update(request);
 
         await using var tx = await db.Database.BeginTransactionAsync();
@@ -64,7 +66,7 @@ public class PartiesController(AppDbContext db, IImageStorage images, PartyReade
     public async Task<IActionResult> SetActs(Guid id, [FromBody] SetActsRequest request, CancellationToken ct)
     {
         var party = await OwnedPartyAsync(id);
-        if (party.Status is not (PartyStatus.Draft or PartyStatus.Published))
+        if (party.Status is not (PartyStatus.Draft or PartyStatus.Published or PartyStatus.InReview))
             throw ApiException.Conflict("This party was cancelled.", "party_cancelled");
         if (party.EndsAt <= time.GetUtcNow().UtcDateTime)
             throw ApiException.Conflict("This party is over.", "party_over");
@@ -77,22 +79,19 @@ public class PartiesController(AppDbContext db, IImageStorage images, PartyReade
         return NoContent();
     }
 
+    /// <summary>
+    /// Publishes a draft that has not started (400 party_not_publishable otherwise). A new host's party goes to review
+    /// instead (status "InReview": only its host and the admins see it) until PartyReview.TrustedAfter of theirs were
+    /// approved. Answers the party as GET /api/parties/mine shows it, so the app sees which of the two happened.
+    /// </summary>
     [Authorize(Roles = Roles.Host)]
     [HttpPost("{id:guid}/publish")]
-    public async Task<IActionResult> Publish(Guid id)
+    public async Task<ActionResult<HostPartyResponse>> Publish(Guid id, CancellationToken ct)
     {
         var party = await OwnedPartyAsync(id);
-        try
-        {
-            party.Publish(time.GetUtcNow().UtcDateTime);
-        }
-        catch (InvalidOperationException)
-        {
-            return BadRequest("Party cannot be published in its current state.");
-        }
-        await db.SaveChangesAsync();
-        await publisher.TellFollowersAsync(party, HttpContext.RequestAborted);
-        return NoContent();
+        await review.PublishAsync(party, ct);
+        var acts = (await Lineup.ForAsync(db, [party.Id], ct)).GetValueOrDefault(party.Id) ?? [];
+        return Ok(HostParty.Fill(new HostPartyResponse(), party, acts));
     }
 
     /// <summary>
@@ -113,7 +112,7 @@ public class PartiesController(AppDbContext db, IImageStorage images, PartyReade
     public async Task<IActionResult> Delete(Guid id)
     {
         var party = await OwnedPartyAsync(id);
-        if (party.Status != PartyStatus.Draft) return BadRequest("Only draft parties can be deleted.");
+        if (party.Status is not (PartyStatus.Draft or PartyStatus.InReview)) return BadRequest("Only draft parties can be deleted.");
         party.Delete();
         await db.SaveChangesAsync();
         return NoContent();
@@ -214,13 +213,15 @@ public class PartiesController(AppDbContext db, IImageStorage images, PartyReade
     [HttpGet("{id:guid}/live")]
     public async Task<IActionResult> Live(Guid id, CancellationToken ct) => Ok(await passes.LiveAsync(User.UserId(), id, ct));
 
-    /// <summary>A party's details. Drafts are visible to their host only.</summary>
+    /// <summary>A party's details. Drafts are visible to their host only; a party in review to its host and the admins.</summary>
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> GetById(Guid id, CancellationToken ct)
     {
         var p = await db.Parties.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && !x.IsDeleted, ct);
         if (p == null) return NotFound();
-        if (p.Status == PartyStatus.Draft && !(User.Identity?.IsAuthenticated == true && p.HostId == User.UserId())) return NotFound();
+        var isHost = User.Identity?.IsAuthenticated == true && p.HostId == User.UserId();
+        if (p.Status == PartyStatus.Draft && !isHost) return NotFound();
+        if (p.Status == PartyStatus.InReview && !isHost && !User.IsInRole(Roles.Admin)) return NotFound();
 
         var venue = p.VenueId == null ? null
             : await db.VenueProfiles.AsNoTracking().Where(v => v.Id == p.VenueId).Select(v => new { v.VenueName, v.CitySlug, v.Area, v.Address }).FirstOrDefaultAsync(ct);
@@ -262,7 +263,7 @@ public class PartiesController(AppDbContext db, IImageStorage images, PartyReade
     [HttpGet("{id:guid}/availability")]
     public async Task<IActionResult> GetAvailability(Guid id)
     {
-        var p = await db.Parties.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && !x.IsDeleted && x.Status != PartyStatus.Draft);
+        var p = await db.Parties.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && !x.IsDeleted && x.Status != PartyStatus.Draft && x.Status != PartyStatus.InReview);
         if (p == null) return NotFound();
 
         return Ok(new

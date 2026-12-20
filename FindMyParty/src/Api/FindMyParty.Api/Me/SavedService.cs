@@ -65,7 +65,7 @@ public class SavedService(AppDbContext db, TimeProvider time)
     {
         if (ids.Count == 0) return [];
         var found = kind == SavedItem.Party
-            ? await db.Parties.Where(p => ids.Contains(p.Id) && !p.IsDeleted && p.Status != PartyStatus.Draft).Select(p => p.Id).ToListAsync(ct)
+            ? await db.Parties.Where(p => ids.Contains(p.Id) && !p.IsDeleted && p.Status != PartyStatus.Draft && p.Status != PartyStatus.InReview).Select(p => p.Id).ToListAsync(ct)
             : await db.VenueProfiles.Where(v => ids.Contains(v.Id)).Select(v => v.Id).ToListAsync(ct);
         return found.ToHashSet();
     }

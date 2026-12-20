@@ -65,7 +65,8 @@ public class SignsDemoSeed(AppDbContext db, SignSettings settings) : IDemoSeed
                     Id = demo.IdFor($"signs:spot:{Podgorica}:{s.Format}:{s.Number}"), CitySlug = Podgorica, Format = s.Format, Number = s.Number,
                     Label = s.Label, Area = s.Area, Latitude = s.Lat, Longitude = s.Lng, BearingDeg = s.Bearing, BaseHeightM = s.Base,
                     WidthM = s.Width, HeightM = s.Height, BuildingHeightM = s.Building,
-                    VenueId = s.VenueSlug is null ? null : demo.VenueId(s.VenueSlug), Active = true,
+                    // The wall stays the building's, also once a real venue runs it.
+                    VenueId = s.VenueSlug is null ? null : DemoSeeder.VenueIdFor(s.VenueSlug), Active = true,
                 };
                 db.Set<SignSpot>().Add(spot);
                 await db.SaveChangesAsync(ct);
@@ -112,6 +113,7 @@ public class SignsDemoSeed(AppDbContext db, SignSettings settings) : IDemoSeed
         {
             // A sign waiting for review is only this week's: the admin has one thing to look at, not five.
             if (s.Status == SignBooking.PendingReview && !thisWeek) continue;
+            if (s.VenueSlug is not null && !demo.Has(s.VenueSlug)) continue; // a real venue now: no demo signs on it
             var spot = spots[(s.Format, s.Number)];
             var text = Holiday(monday) && HolidayTexts.TryGetValue(s.Key, out var holidayText) ? holidayText : s.Text;
             var id = demo.IdFor($"signs:{s.Key}:{week}");
@@ -151,6 +153,7 @@ public class SignsDemoSeed(AppDbContext db, SignSettings settings) : IDemoSeed
     /// <summary>Atlas's "Ladies Night" in tonight's slot, made again each night.</summary>
     private async Task TonightSlotAsync(DemoContext demo, CancellationToken ct)
     {
+        if (!demo.Has("atlas")) return;
         Guid partyId;
         try { partyId = demo.RunningPartyId("atlas"); }
         catch (KeyNotFoundException) { return; }

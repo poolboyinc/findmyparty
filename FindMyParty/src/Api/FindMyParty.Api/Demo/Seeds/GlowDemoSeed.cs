@@ -45,6 +45,7 @@ public class GlowDemoSeed(AppDbContext db, GlowService glow, IConfiguration conf
         var perks = db.Set<VenuePerk>();
         for (var i = 0; i < switches.Length; i++)
         {
+            if (!demo.Has(switches[i].Slug)) continue;
             var venueId = demo.VenueId(switches[i].Slug);
             var kind = switches[i].Kind;
             if (await perks.AnyAsync(p => p.VenueId == venueId && p.Kind == kind, ct)) continue;
@@ -61,6 +62,7 @@ public class GlowDemoSeed(AppDbContext db, GlowService glow, IConfiguration conf
     /// <summary>"First drink on VOLT": Monkey, Flame and up, 400 Glow, 50 to give, renewed to run until tonight's party ends.</summary>
     private async Task EnsureVoltAsync(DemoContext demo, CancellationToken ct)
     {
+        if (!demo.Has("monkey")) return;
         var id = demo.IdFor("perk:volt");
         var runningId = demo.RunningPartyId("monkey");
         var tonight = await db.Parties.Where(p => p.Id == runningId).Select(p => new { p.StartsAt, p.EndsAt }).FirstAsync(ct);
@@ -118,6 +120,7 @@ public class GlowDemoSeed(AppDbContext db, GlowService glow, IConfiguration conf
 
         foreach (var n in OwnerNights)
         {
+            if (!demo.Has(n.Slug)) continue;
             var night = lastFriday.AddDays(7 * (n.Weekend - 2) + (n.Saturday ? 1 : 0));
             var at = CityClock.Utc((n.NextDay ? night.AddDays(1) : night).ToDateTime(n.At), city);
             var party = await PastPartyAsync(demo, Past[n.Slug], night, ct);
